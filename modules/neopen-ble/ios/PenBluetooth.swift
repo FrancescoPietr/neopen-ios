@@ -72,6 +72,8 @@ final class PenBluetooth: NSObject, @unchecked Sendable {
   }
 
   private var rescanTicker: Timer?
+  /// Richieste di collegamento buttate via apposta (penna con un nuovo identificativo): il loro "scollegata" non conta.
+  private var dropped = Set<UUID>()
   private var rescanning = false
   private var rescanLogged = false
 
@@ -231,21 +233,28 @@ extension PenBluetooth: CBCentralManagerDelegate {
 
   func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral, advertisementData: [String: Any], rssi RSSI: NSNumber) {
     let name = (advertisementData[CBAdvertisementDataLocalNameKey] as? String) ?? peripheral.name ?? ""
-    // la penna ricordata, vista accesa mentre aspettavamo: si ricollega da capo (anche se ha cambiato identificativo)
+    // la penna ricordata, vista accesa mentre aspettavamo. Con lo stesso identificativo non si tocca niente: la
+    // richiesta di collegamento già in corso la collega da sola (buttarla e rifarla, come facevo prima, faceva arrivare
+    // in ritardo uno "scollegata" che rompeva il collegamento appena fatto). Solo se la penna si presenta con un altro
+    // identificativo (dopo un azzeramento) la si collega con quello nuovo.
     if rescanning {
-      guard state == "waiting", peripheral.identifier == knownID || (!name.isEmpty && name == penName) else { return }
+      guard state == "waiting" else { return }
+      if peripheral.identifier == knownID {
+        rescanning = false
+        scanTimer?.invalidate()
+        central.stopScan()
+        return
+      }
+      guard !name.isEmpty, name == penName else { return }
       rescanning = false
       scanTimer?.invalidate()
       central.stopScan()
-      if let old = self.peripheral, old.identifier != peripheral.identifier {
-        central.cancelPeripheralConnection(old)
-        knownID = peripheral.identifier
-        log("La penna si presenta con un altro identificativo: la ricollego.")
-      } else if let old = self.peripheral {
-        // la vecchia richiesta di collegamento si butta e se ne fa una nuova
+      if let old = self.peripheral {
+        dropped.insert(old.identifier)
         central.cancelPeripheralConnection(old)
       }
-      log("Penna vista accesa: la collego.")
+      knownID = peripheral.identifier
+      log("La penna si presenta con un altro identificativo: la collego con quello nuovo.")
       self.peripheral = peripheral
       peripheral.delegate = self
       central.connect(peripheral, options: nil)
@@ -280,6 +289,7 @@ extension PenBluetooth: CBCentralManagerDelegate {
 
   func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
     // (la vecchia richiesta buttata via quando la penna si è ripresentata con un altro identificativo)
+    if dropped.remove(peripheral.identifier) != nil { return }
     if let current = self.peripheral, current.identifier != peripheral.identifier { return }
     writeChar = nil
     notifyChar = nil
