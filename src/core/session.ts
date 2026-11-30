@@ -170,10 +170,21 @@ export class PenSession {
         this.log(`Batteria della penna bassa: ${e.level}%`);
         this.note({ type: "battery", level: e.level });
         break;
-      case "powerOff":
-        this.log("La penna si sta spegnendo.");
+      case "powerOff": {
+        // il motivo lo dice la penna stessa (codici del protocollo Neo): serve a capire chi l'ha spenta
+        const why: Record<number, string> = {
+          0: "nessuna scrittura per un po' (spegnimento automatico)",
+          1: "batteria scarica",
+          2: "aggiornamento del firmware",
+          3: "tasto di accensione",
+          4: "tappo messo",
+          5: "errore della penna",
+          6: "cavo di ricarica staccato",
+        };
+        this.log(`La penna si sta spegnendo: ${why[e.reason] ?? "motivo sconosciuto"} (codice ${e.reason}).`);
         this.note({ type: "powerOff" });
         break;
+      }
       default:
         break;
     }
