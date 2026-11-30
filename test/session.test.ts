@@ -196,3 +196,33 @@ test("pen settings: auto power-on put back at connection, changed from the setti
   await again.start();
   assert.equal(pen.autoPowerOn, false);
 });
+
+test("store: two different strokes with the same pen time are both kept, a resent stroke is not doubled", async () => {
+  const { mergeStrokes, newRecord } = await import("../src/core/models");
+  const r = newRecord({ section: 3, owner: 27, note: 746, page: 23 });
+  const a = { t: 1000, tip: 0, color: 0, pts: [10, 10, 500, 11, 11, 500] };
+  const b = { t: 1000, tip: 0, color: 0, pts: [30, 12, 500, 31, 12, 500, 32, 12, 500] };
+  assert.equal(mergeStrokes(r, [a, b]), 2);
+  assert.equal(mergeStrokes(r, [{ ...a }, { ...b }]), 0);
+});
+
+test("live strokes sent before the pen says the page go to the last page instead of being lost", async () => {
+  const { PenParser } = await import("../src/core/protocol");
+  const p = new PenParser();
+  p.fallbackKey = { section: 3, owner: 27, note: 746, page: 23 };
+  // a pen-down, two dots and a pen-up, with no paper info first
+  const out: any[] = [];
+  const frame = (cmd: number, body: number[]) => {
+    const len = body.length;
+    const raw = [0xc0, cmd, len & 0xff, len >> 8, ...body, 0xc1];
+    out.push(...p.feed(raw));
+  };
+  const le64 = (n: number) => { const b: number[] = []; let v = BigInt(n); for (let i = 0; i < 8; i++) { b.push(Number(v & 0xffn)); v >>= 8n; } return b; };
+  frame(0x69, [0, ...le64(1795000000000), 0, 0, 0, 0, 0]);
+  frame(0x6c, [1, 2, 0x10, 0x01, 20, 0, 30, 0, 0, 0]);
+  frame(0x6c, [2, 2, 0x10, 0x01, 21, 0, 31, 0, 0, 0]);
+  frame(0x6a, [3, ...le64(1795000000100), 0, 0, 0, 0]);
+  const live = out.filter((e) => e.type === "liveStroke");
+  assert.equal(live.length, 1, JSON.stringify(out));
+  assert.equal(live[0].key.page, 23);
+});

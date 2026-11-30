@@ -125,6 +125,13 @@ export class PenParser {
   private liveTip = 0;
   private liveColor = 0;
   private live: Stroke | null = null;
+  /**
+   * La pagina da usare se la penna manda tratti senza dire prima su che pagina è (succede ricollegandosi mentre è
+   * ancora sulla stessa pagina): la sessione ci mette la pagina scritta per ultima. Senza, quei tratti andavano persi.
+   */
+  fallbackKey: PageKey | null = null;
+  /** Tratti arrivati senza pagina e senza pagina di riserva: vanno alla prima pagina che la penna dichiara. */
+  private orphans: Stroke[] = [];
 
   reset(): void {
     this.frames = new FrameParser();
@@ -260,6 +267,10 @@ export class PenParser {
           this.live = { t: this.liveTime, tip: this.liveTip, color: this.liveColor, pts: [] };
         }
         this.liveKey = key;
+        // i tratti arrivati prima che la penna dicesse la pagina: sono di questa
+        if (isValidKey(key) && this.orphans.length) {
+          for (const st of this.orphans.splice(0)) out.push({ type: "liveStroke", key: { ...key }, stroke: st });
+        }
         return out;
       }
       case Cmd.penDotEvent:
@@ -272,7 +283,6 @@ export class PenParser {
         const fx = r.byte();
         const fy = r.byte();
         if (this.liveTime >= 0) this.liveTime += timeAdd;
-        if (!this.liveKey || !isValidKey(this.liveKey)) return [];
         if (!this.live) {
           // dot without pen-down (the pen-down got lost): the stroke starts here
           const t = this.liveTime > 10000 ? this.liveTime : Date.now();
@@ -293,10 +303,14 @@ export class PenParser {
   private finishLive(): PenEvent | null {
     const s = this.live;
     this.live = null;
-    const key = this.liveKey;
-    if (!s || !key || !isValidKey(key)) return null;
+    const key = this.liveKey && isValidKey(this.liveKey) ? this.liveKey : this.fallbackKey && isValidKey(this.fallbackKey) ? this.fallbackKey : null;
+    if (!s) return null;
     const clean = despiked(cleaned(s));
     if (pointCount(clean) < 1) return null;
+    if (!key) {
+      this.orphans.push(clean);
+      return null;
+    }
     return { type: "liveStroke", key: { ...key }, stroke: clean };
   }
 

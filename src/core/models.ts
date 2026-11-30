@@ -91,13 +91,20 @@ export const newRecord = (key: PageKey): PageRecord => ({ key, strokes: [], penC
 export const needsUpload = (r: PageRecord): boolean => r.strokes.length > 0 && r.sentCount !== r.strokes.length;
 
 /** Adds new strokes (recognised by pen-down time). Returns how many were really new. Mutates `r`. */
+/**
+ * Chi è un tratto, per non tenerlo due volte quando la penna lo rimanda: l'ora più dove comincia e quanti punti ha.
+ * Solo l'ora non basta: due tratti diversi con la stessa ora (orologio della penna fermo o azzerato, tratti
+ * velocissimi) si perdevano, e sparivano pezzi di parole.
+ */
+const strokeId = (s: Stroke) => `${s.t}:${Math.round((s.pts[0] ?? 0) * 10)}:${Math.round((s.pts[1] ?? 0) * 10)}:${pointCount(s)}`;
+
 export function mergeStrokes(r: PageRecord, incoming: Stroke[]): number {
-  const seen = new Set(r.strokes.map((s) => s.t));
+  const seen = new Set(r.strokes.map(strokeId));
   let added = 0;
   for (const s of incoming) {
-    if (pointCount(s) < 1 || seen.has(s.t)) continue;
+    if (pointCount(s) < 1 || seen.has(strokeId(s))) continue;
     r.strokes.push(s);
-    seen.add(s.t);
+    seen.add(strokeId(s));
     added++;
   }
   if (added > 0) {

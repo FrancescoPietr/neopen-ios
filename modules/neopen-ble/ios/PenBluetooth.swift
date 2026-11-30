@@ -72,6 +72,10 @@ final class PenBluetooth: NSObject, @unchecked Sendable {
   }
 
   private var rescanTicker: Timer?
+  /// Ricerca continua della penna per il suo servizio (vale anche in sottofondo e a telefono bloccato): dopo che si è
+  /// scaricata del tutto la penna si presenta con un identificativo nuovo a ogni accensione, e la richiesta di
+  /// collegamento per quello vecchio non scatta più. Così la si ritrova e la si collega appena si accende.
+  private var watching = false
   /// Richieste di collegamento buttate via apposta (penna con un nuovo identificativo): il loro "scollegata" non conta.
   private var dropped = Set<UUID>()
   private var rescanning = false
@@ -82,6 +86,7 @@ final class PenBluetooth: NSObject, @unchecked Sendable {
   func rescan() {
     guard let central, central.state == .poweredOn, hasPen, state == "waiting", !rescanning else { return }
     rescanning = true
+    watching = false
     if !rescanLogged {
       log("La penna non si è ancora collegata: la cerco anche qui vicino.")
       rescanLogged = true
@@ -92,6 +97,7 @@ final class PenBluetooth: NSObject, @unchecked Sendable {
       guard let self, self.rescanning else { return }
       self.rescanning = false
       self.central?.stopScan()
+      self.watchForPen()
     }
   }
 
@@ -126,6 +132,7 @@ final class PenBluetooth: NSObject, @unchecked Sendable {
   func searchPen() {
     guard let central, central.state == .poweredOn else { return }
     rescanning = false
+    watching = false
     state = "searching"
     log("Cerco la penna… (togli il tappo e tienila vicina)")
     central.scanForPeripherals(withServices: [Self.service16, Self.service128], options: nil)
@@ -147,12 +154,17 @@ final class PenBluetooth: NSObject, @unchecked Sendable {
   func stopSearch() {
     scanTimer?.invalidate()
     central?.stopScan()
+    watching = false
     if state == "searching" { state = hasPen ? "waiting" : "noPen" }
+    watchForPen()
   }
 
   /// Forgets the pen (to choose another one).
   func forgetPen() {
     if let p = peripheral { central?.cancelPeripheralConnection(p) }
+    if watching || rescanning { central?.stopScan() }
+    watching = false
+    rescanning = false
     peripheral = nil
     knownID = nil
     UserDefaults.standard.removeObject(forKey: Self.penNameKey)
@@ -198,6 +210,14 @@ final class PenBluetooth: NSObject, @unchecked Sendable {
       central.connect(p, options: nil)
       state = "waiting"
     }
+    watchForPen()
+  }
+
+  /// Si cerca la penna per il suo servizio finché non è collegata (iOS lo permette anche in sottofondo).
+  private func watchForPen() {
+    guard let central, central.state == .poweredOn, hasPen, state == "waiting", !watching, !rescanning else { return }
+    watching = true
+    central.scanForPeripherals(withServices: [Self.service16, Self.service128], options: nil)
   }
 
   private func discover(_ p: CBPeripheral) {
@@ -210,6 +230,11 @@ final class PenBluetooth: NSObject, @unchecked Sendable {
 
 extension PenBluetooth: CBCentralManagerDelegate {
   func centralManagerDidUpdateState(_ central: CBCentralManager) {
+    if central.state != .poweredOn {
+      // (con il Bluetooth spento la ricerca si ferma da sola)
+      watching = false
+      rescanning = false
+    }
     switch central.state {
     case .poweredOn:
       if hasPen { waitForPen() } else if state != "searching" { state = "noPen" }
@@ -237,16 +262,20 @@ extension PenBluetooth: CBCentralManagerDelegate {
     // richiesta di collegamento già in corso la collega da sola (buttarla e rifarla, come facevo prima, faceva arrivare
     // in ritardo uno "scollegata" che rompeva il collegamento appena fatto). Solo se la penna si presenta con un altro
     // identificativo (dopo un azzeramento) la si collega con quello nuovo.
-    if rescanning {
+    if rescanning || watching {
       guard state == "waiting" else { return }
       if peripheral.identifier == knownID {
+        // la penna di sempre, accesa: la richiesta di collegamento già in corso la collega (la si ripete, senza buttarla)
         rescanning = false
+        watching = false
         scanTimer?.invalidate()
         central.stopScan()
+        central.connect(self.peripheral ?? peripheral, options: nil)
         return
       }
       guard !name.isEmpty, name == penName else { return }
       rescanning = false
+      watching = false
       scanTimer?.invalidate()
       central.stopScan()
       if let old = self.peripheral {
@@ -277,8 +306,9 @@ extension PenBluetooth: CBCentralManagerDelegate {
   func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
     log("Penna accesa: collegata.")
     rescanLogged = false
-    if rescanning {
+    if rescanning || watching {
       rescanning = false
+      watching = false
       scanTimer?.invalidate()
       central.stopScan()
     }
@@ -299,6 +329,8 @@ extension PenBluetooth: CBCentralManagerDelegate {
     if knownID == peripheral.identifier {
       central.connect(peripheral, options: nil)
       state = "waiting"
+      // e la si cerca anche per servizio: alla prossima accensione può presentarsi con un altro identificativo
+      watchForPen()
     } else {
       state = "noPen"
     }

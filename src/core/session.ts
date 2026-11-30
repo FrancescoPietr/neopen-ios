@@ -161,6 +161,7 @@ export class PenSession {
         break;
       }
       case "liveStroke": {
+        this.parser.fallbackKey = e.key;
         const n = this.store.add([e.stroke], e.key);
         if (n > 0) this.note({ type: "pageUpdated", key: e.key, newStrokes: n });
         break;
@@ -214,6 +215,8 @@ export class PenSession {
       }
     }
     this.version = v;
+    // la pagina scritta per ultima: se la penna manda tratti senza dire la pagina (ricollegata a metà pagina)
+    this.parser.fallbackKey = this.lastPage();
     this.gotSettings = null;
     this.send(PenRequest.penStatus());
     await this.wait("impostazioni", 6, () => this.gotSettings !== null);
@@ -265,6 +268,13 @@ export class PenSession {
       }
       if (this.gotOnline === false) this.log("La penna non ha accettato il tempo reale: i tratti restano nella sua memoria.");
     }
+  }
+
+  /** La pagina aggiornata per ultima nel telefono. */
+  private lastPage(): PageKey | null {
+    let best: { key: PageKey; updated: number } | null = null;
+    for (const r of this.store.pages.values()) if (!best || r.updated > best.updated) best = { key: r.key, updated: r.updated };
+    return best?.key ?? null;
   }
 
   /** Cambia un'impostazione della penna adesso (collegata); poi le impostazioni si rileggono per vedere se l'ha tenuta. */
@@ -384,6 +394,7 @@ export class PenSession {
       else this.log(`Pagina ${keyLabel(key)}: lettura vuota, la riprovo al prossimo collegamento.`);
     }
     this.note({ type: "syncProgress", done: ordered.length, total: ordered.length, key: null });
+    this.parser.fallbackKey = this.lastPage() ?? this.parser.fallbackKey;
     this.note({ type: "syncFinished", pages: changed, newStrokes: fresh });
     return { pages: changed, newStrokes: fresh };
   }
