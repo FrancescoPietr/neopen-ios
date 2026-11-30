@@ -19,6 +19,10 @@ export interface SessionOptions {
   skipUnchanged: boolean;
   /** Pen password, if it has one. */
   password: string;
+  /** Come vuoi l'accensione automatica della penna (togliendo il tappo): se la penna è diversa, si cambia. Di base sì. */
+  autoPowerOn?: boolean;
+  /** Come vuoi la memoria della penna (quello che scrivi senza telefono). Di base sì. */
+  offlineData?: boolean;
 }
 
 export const defaultOptions = (): SessionOptions => ({ live: true, deleteAfterDownload: false, skipUnchanged: false, password: "" });
@@ -39,7 +43,9 @@ export type SessionNote =
   | { type: "pageUpdated"; key: PageKey; newStrokes: number }
   | { type: "syncFinished"; pages: number; newStrokes: number }
   | { type: "battery"; level: number }
-  | { type: "powerOff" };
+  | { type: "powerOff" }
+  /** Le impostazioni della penna (alla connessione e dopo ogni cambio). */
+  | { type: "penSettings"; settings: PenSettings };
 
 export type DownloadResult = { kind: "read"; count: number; newStrokes: number } | { kind: "unchanged" } | { kind: "empty" };
 
@@ -105,6 +111,7 @@ export class PenSession {
       case "settings":
         this.gotSettings = e.settings;
         this.settings = e.settings;
+        this.note({ type: "penSettings", settings: e.settings });
         break;
       case "passwordResult":
         this.gotPassword = e;
@@ -220,14 +227,21 @@ export class PenSession {
     this.log(
       `Penna: batteria ${s.battery}%, accensione automatica ${s.autoPowerOn ? "sì" : "no"}, memoria ${s.offlineData ? "sì" : "no"}, spegnimento dopo ${s.autoShutdown} min.`
     );
-    if (!s.autoPowerOn) {
-      this.send(PenRequest.setAutoPowerOn(true));
-      this.log("Accensione automatica della penna rimessa (era spenta: la penna si accendeva solo col pulsante).");
+    const wantPower = this.options.autoPowerOn ?? true;
+    const wantMemory = this.options.offlineData ?? true;
+    let changed = false;
+    if (s.autoPowerOn !== wantPower) {
+      this.send(PenRequest.setAutoPowerOn(wantPower));
+      this.log(wantPower ? "Accensione automatica della penna rimessa (era spenta: la penna si accendeva solo col pulsante)." : "Accensione automatica della penna spenta, come hai scelto.");
+      changed = true;
     }
-    if (!s.offlineData) {
-      this.send(PenRequest.setOfflineData(true));
-      this.log("Memoria della penna riaccesa (era spenta: quello che scrivi senza telefono andava perso).");
+    if (s.offlineData !== wantMemory) {
+      this.send(PenRequest.setOfflineData(wantMemory));
+      this.log(wantMemory ? "Memoria della penna riaccesa (era spenta: quello che scrivi senza telefono andava perso)." : "Memoria della penna spenta, come hai scelto.");
+      changed = true;
     }
+    // si rileggono le impostazioni: si vede subito se la penna ha tenuto il cambio
+    if (changed) setTimeout(() => !this.closed && this.send(PenRequest.penStatus()), 800);
     this.note({ type: "authorized", version: v!, settings: s });
     this.note({ type: "battery", level: s.battery });
     if (this.options.live) {
@@ -240,6 +254,16 @@ export class PenSession {
       }
       if (this.gotOnline === false) this.log("La penna non ha accettato il tempo reale: i tratti restano nella sua memoria.");
     }
+  }
+
+  /** Cambia un'impostazione della penna adesso (collegata); poi le impostazioni si rileggono per vedere se l'ha tenuta. */
+  changeSetting(kind: "autoPowerOn" | "offlineData", on: boolean): boolean {
+    if (this.closed) return false;
+    this.options = { ...this.options, [kind]: on };
+    this.send(kind === "autoPowerOn" ? PenRequest.setAutoPowerOn(on) : PenRequest.setOfflineData(on));
+    this.log(`${kind === "autoPowerOn" ? "Accensione automatica" : "Memoria"} della penna: ${on ? "accesa" : "spenta"} (dalle impostazioni).`);
+    setTimeout(() => !this.closed && this.send(PenRequest.penStatus()), 800);
+    return true;
   }
 
   // ---------------------------------------------------------------- pen memory

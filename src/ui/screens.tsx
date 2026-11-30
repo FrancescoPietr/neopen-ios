@@ -238,6 +238,48 @@ function PenCalendar({ value }: { value: string[] }) {
   );
 }
 
+/**
+ * Le impostazioni dentro la penna: come risultavano l'ultima volta che si è collegata, e due interruttori. Un cambio
+ * va alla penna subito se è collegata, altrimenti alla connessione dopo; poi la penna rimanda le sue impostazioni e
+ * si vede se l'ha tenuto.
+ */
+function PenOptions() {
+  const m = useModel();
+  const st = m.settings;
+  const info = st.penInfo;
+  const [msg, setMsg] = useState<string | null>(null);
+  const wantPower = st.penAutoPowerOn ?? true;
+  const wantMemory = st.penOfflineData ?? true;
+  const set = (kind: "autoPowerOn" | "offlineData", on: boolean) => {
+    const when = model.setPenOption(kind, on);
+    setMsg(when === "now" ? "Mandato alla penna: qui sotto vedi se l'ha tenuto." : "La penna non è collegata: lo cambio appena si collega.");
+  };
+  const seen = info ? new Date(info.at).toLocaleString("it-IT", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : null;
+  const differs = (want: boolean, got?: boolean) => (info && got !== want ? " (la penna non l'ha ancora preso)" : "");
+  return (
+    <Section
+      title="Impostazioni della penna"
+      footer={
+        "Accensione automatica: la penna si accende da sola quando togli il tappo (senza, solo col tasto dietro). Una penna scaricata del tutto può perderla: alla connessione l'app la rimette come la vuoi qui.\n" +
+        "Memoria: la penna salva quello che scrivi quando il telefono non c'è.\n" +
+        (seen ? `Come risultava la penna l'ultima volta che si è collegata (${seen}).` : "La penna non si è ancora collegata con questa versione: i valori arrivano alla prossima connessione.")
+      }
+    >
+      <Toggle label={`Accensione togliendo il tappo${differs(wantPower, info?.autoPowerOn)}`} value={wantPower} onChange={(v) => set("autoPowerOn", v)} />
+      <Toggle label={`Memoria della penna${differs(wantMemory, info?.offlineData)}`} value={wantMemory} onChange={(v) => set("offlineData", v)} />
+      {info ? (
+        <>
+          <Row label="Nella penna: accensione automatica" value={info.autoPowerOn ? "sì" : "no"} />
+          <Row label="Nella penna: memoria" value={info.offlineData ? "sì" : "no"} />
+          <Row label="Spegnimento dopo" value={`${info.autoShutdown} min`} />
+          <Row label="Batteria" value={info.battery > 100 ? "in carica" : `${info.battery}%`} />
+        </>
+      ) : null}
+      {msg ? <Text style={s.note}>{msg}</Text> : null}
+    </Section>
+  );
+}
+
 export function SettingsScreen() {
   const m = useModel();
   const st = m.settings;
@@ -305,6 +347,8 @@ export function SettingsScreen() {
           secureTextEntry
         />
       </Section>
+
+      <PenOptions />
 
       <Section
         title="Penna → calendario e attività"

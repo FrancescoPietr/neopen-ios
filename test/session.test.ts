@@ -170,3 +170,27 @@ test("store: strokes written with the pen clock reset (battery died) get today's
   assert.equal(store.add(a, key), 2);
   assert.equal(store.add(b, key), 0);
 });
+
+test("pen settings: auto power-on put back at connection, changed from the settings, and read back", async () => {
+  const pen = new FakePen();
+  pen.autoPowerOn = false; // the pen lost it (battery died)
+  const store = new PageStore(new MemoryFiles());
+  const seen: boolean[] = [];
+  const s = connect(pen, store);
+  s.note = (n: SessionNote) => {
+    if (n.type === "penSettings") seen.push(n.settings.autoPowerOn);
+  };
+  await s.start();
+  assert.equal(pen.autoPowerOn, true, "put back at connection");
+  await sleep(900);
+  assert.equal(seen[seen.length - 1], true, "the app reads it back from the pen");
+  // switched off from the settings, while connected
+  assert.equal(s.changeSetting("autoPowerOn", false), true);
+  assert.equal(pen.autoPowerOn, false);
+  await sleep(900);
+  assert.equal(seen[seen.length - 1], false);
+  // the choice is kept: at the next connection it is not switched back on
+  const again = connect(pen, store, { autoPowerOn: false });
+  await again.start();
+  assert.equal(pen.autoPowerOn, false);
+});
