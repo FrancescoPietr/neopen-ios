@@ -262,3 +262,13 @@ test("engine: «task» read as the page title is the #task tag", async () => {
   assert.match(io.read("Daily/2026-10-26.md") ?? "", /- \[ \] chiamare/, log.join("\n"));
   assert.ok(!log.some((m) => /Creata la nota "/.test(m)), log.join("\n"));
 });
+
+test("priority written with exclamation marks", async () => {
+  const { bangPriority } = await import("../plugin/src/transcribe/claude");
+  assert.equal(bangPriority("!!! chiamare Marco"), "chiamare Marco 🔺");
+  assert.equal(bangPriority("chiamare Marco !!"), "chiamare Marco ⏫");
+  assert.equal(bangPriority("chiamare Marco!"), "chiamare Marco 🔼");
+  assert.equal(bangPriority("09:00 dentista !! 📅 2026-11-30"), "09:00 dentista 📅 2026-11-30 ⏫");
+  assert.equal(bangPriority("fare la spesa"), "fare la spesa");
+  assert.equal(bangPriority("già 🔺 !"), "già 🔺 !");
+});

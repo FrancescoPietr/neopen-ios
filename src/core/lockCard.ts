@@ -45,7 +45,8 @@ export function comingEvents(events: LockEvent[], now = Date.now()) {
 export function todayTasks(tasks: VaultTask[], now = new Date()) {
   const today = ymd(now);
   const todays = tasks.filter((t) => t.date && (t.date === today || (!t.done && t.date < today)));
-  const open = todays.filter((t) => !t.done).sort((a, b) => (a.time ?? "99").localeCompare(b.time ?? "99"));
+  // per orario; a parità (es. senza orario) prima le più importanti
+  const open = todays.filter((t) => !t.done).sort((a, b) => (a.time ?? "99").localeCompare(b.time ?? "99") || a.priority - b.priority);
   return { open, done: todays.length - open.length, total: todays.length };
 }
 

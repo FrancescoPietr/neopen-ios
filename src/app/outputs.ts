@@ -12,6 +12,9 @@ import { T, theme } from "../ui/theme/theme";
 import { CalEvent, agenda } from "./agenda";
 import { alerts, eventKey } from "./alerts";
 
+/** I colori della priorità (gli stessi dell'app e dei widget); la 4 (nessuna) resta col colore normale. */
+const PRIORITY_HEX: Record<number, string> = { 1: "#D1453B", 2: "#EB8909", 3: "#246FE0" };
+
 const taskKey = (t: VaultTask) => `${t.file}|${t.title}|${t.date ?? ""}|${t.time ?? ""}`;
 const hm = (d: Date) => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 
@@ -110,7 +113,8 @@ async function updateLive(tasks: VaultTask[], events: CalEvent[], onScreen: bool
     start: now,
     end: now,
     color: T.accent,
-    items: t.open.slice(0, 5).map((x) => ({ title: x.title, time: x.time ?? "", done: false })),
+    // il colore della priorità (come nell'app e nei widget): il cerchio del task sul blocco schermo
+    items: t.open.slice(0, 5).map((x) => ({ title: x.title, time: x.time ?? "", done: false, ...(PRIORITY_HEX[x.priority] ? { color: PRIORITY_HEX[x.priority] } : {}) })),
     events: evs,
     more: Math.max(0, t.open.length - 5),
     done: t.done,

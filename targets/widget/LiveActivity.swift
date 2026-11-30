@@ -177,7 +177,9 @@ struct TaskRow: View {
   var body: some View {
     HStack(spacing: 8) {
       ZStack {
-        WobblyCircle(seed: item.title).stroke(item.done ? theme.soft.opacity(0.5) : theme.soft, lineWidth: 1.4)
+        // il cerchio col colore della priorità (rosso, arancio, blu), come nell'app; senza priorità quello normale
+        let ring = item.color.map { Color(hex: $0) } ?? theme.soft
+        WobblyCircle(seed: item.title).stroke(item.done ? ring.opacity(0.5) : ring, lineWidth: item.color == nil ? 1.4 : 1.9)
         if item.done {
           StrokesShape(strokes: [[CGPoint(x: 16, y: 54), CGPoint(x: 40, y: 78), CGPoint(x: 86, y: 20)]], fit: false)
             .stroke(theme.ink, style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))

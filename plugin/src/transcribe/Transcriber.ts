@@ -8,7 +8,7 @@ import { adoptPhoneTasks } from "../notes/phoneTasks";
 import { expandBounds, renderStrokesPng } from "../render/png";
 import { PageStore } from "../store/PageStore";
 import { PageKey, Stroke, pageId } from "../types";
-import { HandwritingRef, TranscribedLine, keepTags, normalizeTaskLine, parseLine, readLineTime, readRowEdit, readTickedTask, transcribeWithClaude } from "./claude";
+import { HandwritingRef, TranscribedLine, bangPriority, keepTags, normalizeTaskLine, parseLine, readLineTime, readRowEdit, readTickedTask, transcribeWithClaude } from "./claude";
 import { planRowEdits } from "./rowEdits";
 import { findTaskBoxes, findTicks, letterHeight, taskLines, writtenRows } from "./ticks";
 import { svgToPngBase64 } from "../views/handwriting";
@@ -789,6 +789,11 @@ export class Transcriber {
           }
         }
         let fixed = r.remove ? "" : keepTags(target.text, normalizeTaskLine(r.line.replace(/^\s+/, "")));
+        // punti esclamativi aggiunti accanto a un task già scritto: la sua priorità
+        {
+          const t = /^(\s*- \[[ xX]\] )(.*)$/.exec(fixed);
+          if (t) fixed = t[1] + bangPriority(t[2]);
+        }
         const words = (t: string) =>
           looseText(
             t
@@ -1424,6 +1429,9 @@ export class Transcriber {
       }
     }
 
+    // la priorità scritta coi punti esclamativi ("!!! chiamare Marco"): il simbolo di priorità
+    for (const l of result.lines) if (l.kind === "task") l.text = bangPriority(l.text);
+
     // "oggi" / "domani" / "dopodomani" in un task: la data si calcola qui dal giorno in cui hai scritto la riga
     // (se il modello l'ha dimenticata, o l'ha contata da un altro giorno)
     for (const l of result.lines) {
@@ -1684,6 +1692,13 @@ export class Transcriber {
       routed = otherParts[0];
       this.log(`Pagina ${key.page}: niente da scrivere nella nota della pagina, lavoro solo nelle sue parti (${otherParts.map((p) => `"${p.file.basename}"`).join(", ")}).`);
     } else if (!routed) {
+      // In cima non c'è niente di nuovo e sotto ci sono solo gruppi di un tag (es. tanti "#task"): la pagina è di quel
+      // tag, niente nota «Quaderno N - pagina M» (una pagina di attività vive solo nelle note del giorno)
+      const groupTag = homeEmpty ? groups.slice(1).find((g) => g.tag && !g.title && this.router.ruleFor(g.tag))?.tag : undefined;
+      if (groupTag) {
+        info.pageTag = groupTag;
+        this.log(`Pagina ${key.page}: la nota della pagina non c'è più e la pagina è di #${groupTag}: niente nota a parte, va nelle note del giorno.`);
+      }
       routed = await this.router.ensure(key, info);
       if (result.page_title) this.log(`Titolo riconosciuto: "${result.page_title}".`);
     } else {

@@ -184,7 +184,7 @@ line_boxes: one entry per entry of lines, in the same order and the same count: 
 - UNDERLINES: a word or line underlined ONCE is emphasis: wrap the underlined words in **double asterisks** (bold). A line underlined TWICE (two parallel lines under it) is a TITLE that starts a NEW NOTE: at the top of the page it goes in page_title; anywhere else write it as "== " + title (e.g. "== Riunione con Marco").
 - TITLE TAGS: a #tag written NEXT TO a twice-underlined title (same line, before or after it) or just ABOVE it is that note's template, even when it is squeezed very close to the end of the text above. It belongs to the title BELOW or BESIDE it, never to the text above it. Append it to the title line ("== Riunione con Marco #riunione"), or put it in page_tag for the page title. Never write it as a line of its own, and never at the end of another line.
 - heading: a line written all in CAPITALS, standing alone like a section header (not underlined): "# " + text.
-- task = line starting with a hand-drawn box: "[ ] text", or "[x] text" if the box is ticked or crossed. Do not write the box itself. Time in the task ("alle 15", "15:30", "ore 9"): "[ ] 15:00 text", with the time removed from the text. Time range ("14:00 - 14:30", "dalle 9 alle 11", "alle 9 fino alle 11"): "[ ] 09:00-11:00 text", with the range removed from the text. Date or day in the task ("domani", "venerdì", "17/10"): keep it in the text and append " @YYYY-MM-DD", computed from today's date.
+- task = line starting with a hand-drawn box: "[ ] text", or "[x] text" if the box is ticked or crossed. Do not write the box itself. Time in the task ("alle 15", "15:30", "ore 9"): "[ ] 15:00 text", with the time removed from the text. Time range ("14:00 - 14:30", "dalle 9 alle 11", "alle 9 fino alle 11"): "[ ] 09:00-11:00 text", with the range removed from the text. Date or day in the task ("domani", "venerdì", "17/10"): keep it in the text and append " @YYYY-MM-DD", computed from today's date. Exclamation marks written before or after a task ("!", "!!", "!!!") are its priority: copy them exactly as written, with how many there are.
 - a task can continue on the next lines: a line WITHOUT a box that starts indented, aligned with the text of the task above (the box space on the left left empty), is part of that task. Join it into the same task string (one entry in lines), with its time/date if it contains one. If the first black line continues the last GRAY task this way, set continues_last_line true.
 continues_last_line: true if the first black text is on the SAME line as the last gray line and continues it (transcribe only the black part, e.g. ", funziona bene"), or, when you are given the end of the previous page, if the first line continues the sentence left unfinished there. Otherwise false.
 
@@ -703,6 +703,7 @@ export async function readRowEdit(opts: {
     "- remove the words struck in red;",
     "- add the black writing where it is on the paper: after the last word → at the end; just above or between words → inserted there; right next to, above or below red-struck words → in their place;",
     '- a box drawn at the start makes the line a task "- [ ] …"; a tick or X in its box makes it "- [x] …";',
+    '- exclamation marks written next to a task ("!", "!!", "!!!") are its priority: keep them, as many as written;',
     '- tasks are written "- [ ] HH:MM text 📅 YYYY-MM-DD": a time ("alle 23:00", "ore 15", "23:00") goes in front as "HH:MM " and is not left in the text; "oggi", "domani", "dopodomani" become the 📅 date (today is ' + opts.today + ") and are not left in the text;",
     "- a time struck in red is removed (the task stays, without a time); a new time written next to a struck one replaces it;",
     "- copy the words that are not changed exactly as in the numbered line, with their #tags (do not read them again); read only the black writing.",
@@ -795,4 +796,19 @@ export function keepTags(oldLine: string, newLine: string): string {
     out = out.replace(new RegExp(`(^|[\\s(])${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=$|[\\s,.;:!?)])`, "u"), `$1#${w}`);
   }
   return out;
+}
+
+/**
+ * La priorità scritta sul taccuino con i punti esclamativi, accanto al task (prima o dopo, staccati o attaccati
+ * all'ultima parola): "!!!" alta (🔺), "!!" media (⏫), "!" bassa (🔼), come i colori dell'app (rosso, arancio, blu).
+ * I punti esclamativi si tolgono dal testo e diventa il simbolo di priorità del plugin Tasks.
+ */
+export function bangPriority(text: string): string {
+  if (/[🔺⏫🔼🔽⏬]/u.test(text)) return text;
+  const m = /(?:^|\s)(!{1,3})(?=\s|$)|(?<=\p{L})(!{1,3})(?=\s|$)/u.exec(text);
+  if (!m) return text;
+  const n = (m[1] ?? m[2]).length;
+  const emoji = n >= 3 ? "🔺" : n === 2 ? "⏫" : "🔼";
+  const cut = text.slice(0, m.index) + text.slice(m.index + m[0].length).replace(/^\s*/, " ");
+  return `${cut.replace(/\s+/g, " ").trim()} ${emoji}`;
 }
