@@ -158,16 +158,35 @@ export class PageNotes {
     this.log(m);
   }
 
-  /** Tratti nuovi: se smetti di scrivere per 2 minuti, si trascrive. */
+  /** Il permesso di iOS di restare sveglia in sottofondo per l'attesa qui sotto. */
+  private idleTask: number | null = null;
+
+  /**
+   * Tratti nuovi: se smetti di scrivere per 25 secondi, si trascrive (le ultime righe si rileggono da capo se poi
+   * continui, quindi una pausa a metà non rovina niente). L'app resta sveglia per l'attesa anche in sottofondo:
+   * prima l'attesa era di 2 minuti e con il telefono bloccato iOS sospendeva l'app, così i tratti restavano fermi
+   * fino alla volta dopo.
+   */
   strokesArrived(): void {
     if (this.idle) clearTimeout(this.idle);
-    this.idle = setTimeout(() => this.request(), 120_000);
+    if (this.idleTask === null) this.idleTask = NeoPenBle.beginBackgroundTask("attesa-fine-scrittura");
+    this.idle = setTimeout(() => {
+      this.request();
+      this.endIdleTask();
+    }, 25_000);
+  }
+
+  private endIdleTask(): void {
+    if (this.idleTask !== null) NeoPenBle.endBackgroundTask(this.idleTask);
+    this.idleTask = null;
   }
 
   /** Penna spenta (o app aperta): da trascrivere appena possibile. */
   request(): void {
     if (this.idle) clearTimeout(this.idle);
     this.idle = null;
+    // (la trascrizione tiene sveglia l'app da sé: il permesso dell'attesa si restituisce dopo averla avviata)
+    setTimeout(() => this.endIdleTask(), 0);
     if (!this.config().enabled) return;
     this.wanted = true;
     this.tick();

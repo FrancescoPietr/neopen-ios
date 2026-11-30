@@ -41,6 +41,7 @@ export class FakePen implements PenLink {
   /** Accensione automatica e memoria (impostazioni 4 e 7). */
   autoPowerOn = true;
   offlineData = true;
+  capPowerOff = true;
   private packetsSent = 0;
   private queue: number[][] = [];
   private unlocked = true;
@@ -68,7 +69,7 @@ export class FakePen implements PenLink {
     r.short();
     switch (cmd) {
       case 0x01: return this.reply(packet(0x81, [...fixed("NWP-F51", 16), ...fixed("1.10", 16), ...fixed("2.18", 8), ...fixed("M1+", 16), 1, 0, 1, 2, 3, 4, 5, 6, 1, 0, 0, 1, 2]));
-      case 0x04: return this.reply(packet(0x84, [this.password !== null && !this.unlocked ? 1 : 0, 10, 0, ...le64(1792000000000), 20, 0, 0xff, 0x03, 12, 1, this.autoPowerOn ? 1 : 0, 0, 0, 77, this.offlineData ? 1 : 0, 0]));
+      case 0x04: return this.reply(packet(0x84, [this.password !== null && !this.unlocked ? 1 : 0, 10, 0, ...le64(1792000000000), 20, 0, 0xff, 0x03, 12, this.capPowerOff ? 1 : 0, this.autoPowerOn ? 1 : 0, 0, 0, 77, this.offlineData ? 1 : 0, 0]));
       case 0x02: {
         const ok = r.string(16) === this.password;
         if (ok) this.unlocked = true;
@@ -77,6 +78,7 @@ export class FakePen implements PenLink {
       case 0x05: {
         const type = r.byte();
         if (type === 1) this.clockSet = r.long();
+        if (type === 3) this.capPowerOff = r.byte() === 1;
         if (type === 4) this.autoPowerOn = r.byte() === 1;
         if (type === 7) this.offlineData = r.byte() === 1;
         return this.reply(packet(0x85, [type, 0]));

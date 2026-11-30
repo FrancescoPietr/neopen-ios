@@ -38,8 +38,10 @@ export interface Settings {
   penAutoPowerOn?: boolean;
   /** Memoria della penna (quello che scrivi senza telefono): come la vuoi. Di base sì. */
   penOfflineData?: boolean;
+  /** Spegnimento della penna quando metti il tappo: come lo vuoi. Di base sì. */
+  penCapPowerOff?: boolean;
   /** Le impostazioni della penna l'ultima volta che si è collegata (per vederle anche a penna spenta). */
-  penInfo?: { autoPowerOn: boolean; offlineData: boolean; battery: number; autoShutdown: number; at: number };
+  penInfo?: { autoPowerOn: boolean; offlineData: boolean; capPowerOff?: boolean; battery: number; autoShutdown: number; at: number };
 }
 
 const DEFAULT_SETTINGS: Settings = { scriptURL: "", secret: "", live: true, deleteAfterDownload: false, skipUnchanged: false, penPassword: "", testKey: "", phoneEvents: false, pageNotes: true, penCalendars: [] };
@@ -185,8 +187,8 @@ class AppModel {
   // ---------------------------------------------------------------- pen
 
   /** Dalle impostazioni: si ricorda la scelta e, se la penna è collegata, la si cambia subito. */
-  setPenOption(kind: "autoPowerOn" | "offlineData", on: boolean): "now" | "next" {
-    this.update(kind === "autoPowerOn" ? { penAutoPowerOn: on } : { penOfflineData: on });
+  setPenOption(kind: "autoPowerOn" | "offlineData" | "capPowerOff", on: boolean): "now" | "next" {
+    this.update(kind === "autoPowerOn" ? { penAutoPowerOn: on } : kind === "capPowerOff" ? { penCapPowerOff: on } : { penOfflineData: on });
     return this.session?.changeSetting(kind, on) ? "now" : "next";
   }
 
@@ -198,6 +200,7 @@ class AppModel {
       password: this.settings.penPassword,
       autoPowerOn: this.settings.penAutoPowerOn ?? true,
       offlineData: this.settings.penOfflineData ?? true,
+      capPowerOff: this.settings.penCapPowerOff ?? true,
     });
     s.link = { send: (bytes) => NeoPenBle.send(toBase64(bytes)) };
     s.log = (m) => this.write(m);
@@ -274,7 +277,7 @@ class AppModel {
         break;
       case "penSettings": {
         const ps = n.settings;
-        this.update({ penInfo: { autoPowerOn: ps.autoPowerOn, offlineData: ps.offlineData, battery: ps.battery, autoShutdown: ps.autoShutdown, at: Date.now() } });
+        this.update({ penInfo: { autoPowerOn: ps.autoPowerOn, offlineData: ps.offlineData, capPowerOff: ps.capPowerOff, battery: ps.battery, autoShutdown: ps.autoShutdown, at: Date.now() } });
         break;
       }
       case "syncProgress":

@@ -174,6 +174,7 @@ test("store: strokes written with the pen clock reset (battery died) get today's
 test("pen settings: auto power-on put back at connection, changed from the settings, and read back", async () => {
   const pen = new FakePen();
   pen.autoPowerOn = false; // the pen lost it (battery died)
+  pen.capPowerOff = false; // and no longer turns off with the cap
   const store = new PageStore(new MemoryFiles());
   const seen: boolean[] = [];
   const s = connect(pen, store);
@@ -182,6 +183,7 @@ test("pen settings: auto power-on put back at connection, changed from the setti
   };
   await s.start();
   assert.equal(pen.autoPowerOn, true, "put back at connection");
+  assert.equal(pen.capPowerOff, true, "turns off with the cap again");
   await sleep(900);
   assert.equal(seen[seen.length - 1], true, "the app reads it back from the pen");
   // switched off from the settings, while connected

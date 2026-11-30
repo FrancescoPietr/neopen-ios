@@ -23,6 +23,11 @@ export interface SessionOptions {
   autoPowerOn?: boolean;
   /** Come vuoi la memoria della penna (quello che scrivi senza telefono). Di base sì. */
   offlineData?: boolean;
+  /**
+   * Come vuoi lo spegnimento col tappo. Di base sì: senza, la penna resta accesa e collegata col tappo messo, il
+   * telefono non sa che hai finito (niente trascrizione fino alla volta dopo) e la batteria si scarica.
+   */
+  capPowerOff?: boolean;
 }
 
 export const defaultOptions = (): SessionOptions => ({ live: true, deleteAfterDownload: false, skipUnchanged: false, password: "" });
@@ -225,7 +230,7 @@ export class PenSession {
     // dopo che si è scaricata del tutto (o un reset) la penna può tornare alle impostazioni di fabbrica: senza
     // accensione automatica non si accende più togliendo il tappo, senza memoria perde quello che scrivi da sola
     this.log(
-      `Penna: batteria ${s.battery}%, accensione automatica ${s.autoPowerOn ? "sì" : "no"}, memoria ${s.offlineData ? "sì" : "no"}, spegnimento dopo ${s.autoShutdown} min.`
+      `Penna: batteria ${s.battery}%, accensione automatica ${s.autoPowerOn ? "sì" : "no"}, spegnimento col tappo ${s.capPowerOff ? "sì" : "no"}, memoria ${s.offlineData ? "sì" : "no"}, spegnimento dopo ${s.autoShutdown} min.`
     );
     const wantPower = this.options.autoPowerOn ?? true;
     const wantMemory = this.options.offlineData ?? true;
@@ -233,6 +238,12 @@ export class PenSession {
     if (s.autoPowerOn !== wantPower) {
       this.send(PenRequest.setAutoPowerOn(wantPower));
       this.log(wantPower ? "Accensione automatica della penna rimessa (era spenta: la penna si accendeva solo col pulsante)." : "Accensione automatica della penna spenta, come hai scelto.");
+      changed = true;
+    }
+    const wantCap = this.options.capPowerOff ?? true;
+    if (s.capPowerOff !== wantCap) {
+      this.send(PenRequest.setCapPowerOff(wantCap));
+      this.log(wantCap ? "Spegnimento col tappo rimesso (era spento: la penna restava accesa e collegata col tappo, il telefono non sapeva che avevi finito)." : "Spegnimento col tappo spento, come hai scelto.");
       changed = true;
     }
     if (s.offlineData !== wantMemory) {
@@ -257,11 +268,12 @@ export class PenSession {
   }
 
   /** Cambia un'impostazione della penna adesso (collegata); poi le impostazioni si rileggono per vedere se l'ha tenuta. */
-  changeSetting(kind: "autoPowerOn" | "offlineData", on: boolean): boolean {
+  changeSetting(kind: "autoPowerOn" | "offlineData" | "capPowerOff", on: boolean): boolean {
     if (this.closed) return false;
     this.options = { ...this.options, [kind]: on };
-    this.send(kind === "autoPowerOn" ? PenRequest.setAutoPowerOn(on) : PenRequest.setOfflineData(on));
-    this.log(`${kind === "autoPowerOn" ? "Accensione automatica" : "Memoria"} della penna: ${on ? "accesa" : "spenta"} (dalle impostazioni).`);
+    this.send(kind === "autoPowerOn" ? PenRequest.setAutoPowerOn(on) : kind === "capPowerOff" ? PenRequest.setCapPowerOff(on) : PenRequest.setOfflineData(on));
+    const name = kind === "autoPowerOn" ? "Accensione automatica" : kind === "capPowerOff" ? "Spegnimento col tappo" : "Memoria";
+    this.log(`${name} della penna: ${on ? "acceso" : "spento"} (dalle impostazioni).`);
     setTimeout(() => !this.closed && this.send(PenRequest.penStatus()), 800);
     return true;
   }
