@@ -171,10 +171,10 @@ test("store: strokes written with the pen clock reset (battery died) get today's
   assert.equal(store.add(b, key), 0);
 });
 
-test("pen settings: auto power-on put back at connection, changed from the settings, and read back", async () => {
+test("pen settings: never written at connection, only read; changed by hand from the settings", async () => {
   const pen = new FakePen();
-  pen.autoPowerOn = false; // the pen lost it (battery died)
-  pen.capPowerOff = false; // and no longer turns off with the cap
+  pen.autoPowerOn = false;
+  pen.capPowerOff = false;
   const store = new PageStore(new MemoryFiles());
   const seen: boolean[] = [];
   const s = connect(pen, store);
@@ -182,17 +182,17 @@ test("pen settings: auto power-on put back at connection, changed from the setti
     if (n.type === "penSettings") seen.push(n.settings.autoPowerOn);
   };
   await s.start();
-  assert.equal(pen.autoPowerOn, true, "put back at connection");
-  assert.equal(pen.capPowerOff, true, "turns off with the cap again");
+  assert.equal(pen.autoPowerOn, false, "left as the pen has it");
+  assert.equal(pen.capPowerOff, false, "left as the pen has it");
+  assert.equal(seen[seen.length - 1], false, "read from the pen");
+  // changed by hand, while connected
+  assert.equal(s.changeSetting("autoPowerOn", true), true);
+  assert.equal(pen.autoPowerOn, true);
   await sleep(900);
-  assert.equal(seen[seen.length - 1], true, "the app reads it back from the pen");
-  // switched off from the settings, while connected
-  assert.equal(s.changeSetting("autoPowerOn", false), true);
-  assert.equal(pen.autoPowerOn, false);
-  await sleep(900);
-  assert.equal(seen[seen.length - 1], false);
-  // the choice is kept: at the next connection it is not switched back on
-  const again = connect(pen, store, { autoPowerOn: false });
+  assert.equal(seen[seen.length - 1], true, "read back");
+  // the next connection does not touch it
+  pen.autoPowerOn = false;
+  const again = connect(pen, store);
   await again.start();
   assert.equal(pen.autoPowerOn, false);
 });

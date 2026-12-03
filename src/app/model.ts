@@ -186,10 +186,9 @@ class AppModel {
 
   // ---------------------------------------------------------------- pen
 
-  /** Dalle impostazioni: si ricorda la scelta e, se la penna è collegata, la si cambia subito. */
-  setPenOption(kind: "autoPowerOn" | "offlineData" | "capPowerOff", on: boolean): "now" | "next" {
-    this.update(kind === "autoPowerOn" ? { penAutoPowerOn: on } : kind === "capPowerOff" ? { penCapPowerOff: on } : { penOfflineData: on });
-    return this.session?.changeSetting(kind, on) ? "now" : "next";
+  /** Dalle impostazioni, solo a mano e con la penna collegata: alla connessione l'app non scrive niente nella penna. */
+  setPenOption(kind: "autoPowerOn" | "offlineData" | "capPowerOff", on: boolean): boolean {
+    return this.session?.changeSetting(kind, on) ?? false;
   }
 
   private penReady(): void {
@@ -198,9 +197,6 @@ class AppModel {
       deleteAfterDownload: this.settings.deleteAfterDownload,
       skipUnchanged: false,
       password: this.settings.penPassword,
-      autoPowerOn: this.settings.penAutoPowerOn ?? true,
-      offlineData: this.settings.penOfflineData ?? true,
-      capPowerOff: this.settings.penCapPowerOff ?? true,
     });
     s.link = { send: (bytes) => NeoPenBle.send(toBase64(bytes)) };
     s.log = (m) => this.write(m);
@@ -277,6 +273,14 @@ class AppModel {
         break;
       case "penSettings": {
         const ps = n.settings;
+        const prev = this.settings.penInfo;
+        // batteria che scende troppo in fretta: la penna non va a riposo (resta accesa o collegata)
+        if (prev && ps.battery <= 100 && prev.battery <= 100 && Date.now() - prev.at > 20 * 60_000) {
+          const hours = (Date.now() - prev.at) / 3_600_000;
+          const drop = prev.battery - ps.battery;
+          if (drop >= 15 && drop / hours >= 2)
+            this.write(`Attenzione: la batteria della penna è scesa da ${prev.battery}% a ${ps.battery}% in ${hours < 1.5 ? Math.round(hours * 60) + " minuti" : Math.round(hours) + " ore"}.`);
+        }
         this.update({ penInfo: { autoPowerOn: ps.autoPowerOn, offlineData: ps.offlineData, capPowerOff: ps.capPowerOff, battery: ps.battery, autoShutdown: ps.autoShutdown, at: Date.now() } });
         break;
       }

@@ -248,33 +248,26 @@ function PenOptions() {
   const st = m.settings;
   const info = st.penInfo;
   const [msg, setMsg] = useState<string | null>(null);
-  const wantPower = st.penAutoPowerOn ?? true;
-  const wantMemory = st.penOfflineData ?? true;
-  const wantCap = st.penCapPowerOff ?? true;
   const set = (kind: "autoPowerOn" | "offlineData" | "capPowerOff", on: boolean) => {
-    const when = model.setPenOption(kind, on);
-    setMsg(when === "now" ? "Mandato alla penna: qui sotto vedi se l'ha tenuto." : "La penna non è collegata: lo cambio appena si collega.");
+    setMsg(model.setPenOption(kind, on) ? "Mandato alla penna: qui sotto vedi se l'ha tenuto." : "La penna non è collegata: togli il tappo, aspetta che si colleghi e riprova.");
   };
   const seen = info ? new Date(info.at).toLocaleString("it-IT", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : null;
-  const differs = (want: boolean, got?: boolean) => (info && got !== want ? " (la penna non l'ha ancora preso)" : "");
   return (
     <Section
       title="Impostazioni della penna"
       footer={
-        "Accensione automatica: la penna si accende da sola quando togli il tappo (senza, solo col tasto dietro). Una penna scaricata del tutto può perderla: alla connessione l'app la rimette come la vuoi qui.\n" +
-        "Spegnimento col tappo: la penna si spegne quando rimetti il tappo, così il telefono sa che hai finito e trascrive subito (senza, resta accesa e collegata e la batteria si scarica).\n" +
+        "L'app legge queste impostazioni dalla penna e non le cambia mai da sola: si cambiano solo da qui, a mano, con la penna collegata.\n" +
+        "Accensione automatica: la penna si accende da sola quando togli il tappo o scrivi (senza, solo col tasto dietro).\n" +
+        "Spegnimento col tappo: la penna si spegne quando rimetti il tappo.\n" +
         "Memoria: la penna salva quello che scrivi quando il telefono non c'è.\n" +
         (seen ? `Come risultava la penna l'ultima volta che si è collegata (${seen}).` : "La penna non si è ancora collegata con questa versione: i valori arrivano alla prossima connessione.")
       }
     >
-      <Toggle label={`Accensione togliendo il tappo${differs(wantPower, info?.autoPowerOn)}`} value={wantPower} onChange={(v) => set("autoPowerOn", v)} />
-      <Toggle label={`Spegnimento col tappo${info && info.capPowerOff !== undefined ? differs(wantCap, info.capPowerOff) : ""}`} value={wantCap} onChange={(v) => set("capPowerOff", v)} />
-      <Toggle label={`Memoria della penna${differs(wantMemory, info?.offlineData)}`} value={wantMemory} onChange={(v) => set("offlineData", v)} />
+      <Toggle label="Accensione automatica" value={info?.autoPowerOn ?? true} onChange={(v) => set("autoPowerOn", v)} />
+      <Toggle label="Spegnimento col tappo" value={info?.capPowerOff ?? true} onChange={(v) => set("capPowerOff", v)} />
+      <Toggle label="Memoria della penna" value={info?.offlineData ?? true} onChange={(v) => set("offlineData", v)} />
       {info ? (
         <>
-          <Row label="Nella penna: accensione automatica" value={info.autoPowerOn ? "sì" : "no"} />
-          {info.capPowerOff !== undefined ? <Row label="Nella penna: spegnimento col tappo" value={info.capPowerOff ? "sì" : "no"} /> : null}
-          <Row label="Nella penna: memoria" value={info.offlineData ? "sì" : "no"} />
           <Row label="Spegnimento dopo" value={`${info.autoShutdown} min`} />
           <Row label="Batteria" value={info.battery > 100 ? "in carica" : `${info.battery}%`} />
         </>
