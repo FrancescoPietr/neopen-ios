@@ -3,12 +3,12 @@
 // time, in order), then the tasks of the day. Swipe left/right to change month or day.
 import { useEffect, useRef, useState } from "react";
 import { GestureResponderEvent, Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
-import { BackBar, Dot, Glyph, HandBar, HandFrame, HandLine, HandRing, NowMark, RowLine, Text } from "../theme/ui";
-import { themed } from "../theme/theme";
+import { BackBar, Dot, Glyph, HandBar, HandFrame, HandLine, HandRing, NowMark, PageHeader, PaintPatch, Press, RowLine, Text } from "../theme/ui";
+import { T, themed } from "../theme/theme";
 import { agenda, CalEvent, visibleEvents } from "../../app/agenda";
 import { onDay } from "../../core/taskStore";
 import { VaultTask, addDays, parseYmd, ymd } from "../../core/tasks";
-import { C, Check, Empty, PRIORITY_COLOR, SectionHeader, TaskRow, dayLabel, hm, monthLong, today, useAgenda } from "./common";
+import { C, Check, Empty, PRIORITY_COLOR, SectionHeader, Sheet, TaskRow, dayLabel, hm, monthLong, today, useAgenda } from "./common";
 
 const WEEK = ["lun", "mar", "mer", "gio", "ven", "sab", "dom"];
 const WD_LONG = ["domenica", "lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato"];
@@ -78,39 +78,29 @@ function MonthScreen({ month, onMonth, onOpen, onAdd }: { month: string; onMonth
 
   return (
     <View style={{ flex: 1 }}>
-      <View style={st.nav}>
-        <Pressable onPress={() => go(-1)} hitSlop={14}>
-          <Glyph name="nav.prev" size={26} color={C.accent} weight={1.2} />
-        </Pressable>
-        <View style={{ flex: 1, alignItems: "center" }}>
-          <Text style={st.monthTitle}>{cap(monthLong(m.getMonth()))}</Text>
-          <Text style={st.year}>{m.getFullYear()}</Text>
-        </View>
-        <Pressable onPress={() => go(1)} hitSlop={14}>
-          <Glyph name="nav.next" size={26} color={C.accent} weight={1.2} />
-        </Pressable>
-      </View>
+      <PageHeader
+        title={cap(monthLong(m.getMonth()))}
+        subtitle={String(m.getFullYear())}
+        right={
+          <View style={st.navBtns}>
+            <NavButton icon="nav.prev" onPress={() => go(-1)} seed="mprev" />
+            <NavButton icon="nav.next" onPress={() => go(1)} seed="mnext" />
+          </View>
+        }
+      />
       <View style={st.tools}>
-        <Pressable onPress={() => onMonth(ymd(new Date(parseYmd(t).getFullYear(), parseYmd(t).getMonth(), 1)))} disabled={thisMonth} style={thisMonth && { opacity: 0.35 }}>
-          <HandFrame style={st.pill} color={C.accent} seed="oggi">
-            <Text style={st.pillText}>Oggi</Text>
-          </HandFrame>
-        </Pressable>
-        <Pressable onPress={onAdd}>
-          <HandFrame style={[st.pill, { flexDirection: "row", alignItems: "center", gap: 6 }]} color={C.accent} fill={C.accent + "2E"} weight={1.4} seed="nuovo">
-            <Glyph name="add" size={14} color={C.accent} weight={1.4} />
-            <Text style={st.pillText}>Nuovo</Text>
-          </HandFrame>
-        </Pressable>
+        {!thisMonth ? <Tool label="Torna a oggi" onPress={() => onMonth(ymd(new Date(parseYmd(t).getFullYear(), parseYmd(t).getMonth(), 1)))} /> : <View />}
+        <Tool label="Nuovo" icon="add" strong onPress={onAdd} />
       </View>
       <CalendarAccess />
+      <HandFrame fill={T.sketch ? T.sheet : undefined} seed="monthsheet" shadow={T.sketch} style={st.sheet}>
       <View style={st.weekHead}>
-        <HandLine style={{ position: "absolute", left: 4, right: 4, bottom: -3 }} seed="head" />
         {WEEK.map((w, i) => (
           <Text key={w} style={[st.weekHeadText, i >= 5 && { color: C.accent }]}>
             {w}
           </Text>
         ))}
+        <HandLine style={{ position: "absolute", left: 4, right: 4, bottom: -3 }} seed="head" color={T.sketch ? T.pen : undefined} />
       </View>
       <View style={{ flex: 1 }} onLayout={(e) => setHeight(e.nativeEvent.layout.height)} {...swipe}>
         {height > 0
@@ -126,8 +116,9 @@ function MonthScreen({ month, onMonth, onOpen, onAdd }: { month: string; onMonth
                   return (
                     <Pressable key={d} onPress={() => onOpen(d)} style={({ pressed }) => [st.cell, pressed && { backgroundColor: C.line }]}>
                       <View style={st.num}>
-                        {isToday ? <HandRing size={32} /> : null}
-                        <Text style={[st.numText, !inMonth && { color: C.faint }, isToday && { color: C.accent, fontWeight: "700" }]}>{parseYmd(d).getDate()}</Text>
+                        {/* oggi: una passata di pennarello dietro al numero (sketchbook), il cerchio a mano (plain) */}
+                        {isToday ? T.sketch ? <PaintPatch w={32} h={28} color={T.highlight} seed="todaycell" style={{ position: "absolute" }} /> : <HandRing size={32} /> : null}
+                        <Text style={[st.numText, !inMonth && { color: C.faint }, isToday && { color: T.sketch ? (T.dark ? T.paper : T.ink) : C.accent, fontWeight: "700" }]}>{parseYmd(d).getDate()}</Text>
                       </View>
                       <View style={st.previews}>
                         {shown.map((x) => (
@@ -135,7 +126,7 @@ function MonthScreen({ month, onMonth, onOpen, onAdd }: { month: string; onMonth
                             key={x.key}
                             numberOfLines={1}
                             ellipsizeMode="tail"
-                            style={[st.pv, { color: inMonth ? (x.event ? C.text : x.color) : C.faint }, x.event && inMonth && { backgroundColor: x.color + "33" }, x.done && st.pvDone]}
+                            style={[st.pv, { color: inMonth ? (x.event ? C.text : x.color) : C.faint }, x.event && inMonth && { backgroundColor: x.color + (T.dark ? "55" : "33"), borderLeftWidth: 2, borderLeftColor: x.color }, x.done && st.pvDone]}
                           >
                             {x.title}
                           </Text>
@@ -149,7 +140,32 @@ function MonthScreen({ month, onMonth, onOpen, onAdd }: { month: string; onMonth
             ))
           : null}
       </View>
+      </HandFrame>
     </View>
+  );
+}
+
+/** A small round button with an arrow (previous / next). */
+function NavButton({ icon, onPress, seed }: { icon: string; onPress: () => void; seed: string }) {
+  return (
+    <Press onPress={onPress} hitSlop={8}>
+      <HandFrame style={st.navBtn} seed={seed} shadow={false}>
+        <Glyph name={icon} size={18} color={T.sketch ? T.ink : C.accent} weight={1.3} />
+      </HandFrame>
+    </Press>
+  );
+}
+
+/** A button of the page (Torna a oggi, Nuovo): the main one has a stroke of marker behind. */
+function Tool({ label, icon, strong, onPress }: { label: string; icon?: string; strong?: boolean; onPress: () => void }) {
+  return (
+    <Press onPress={onPress}>
+      <View style={st.tool}>
+        {strong ? <PaintPatch w={label.length * 10 + (icon ? 52 : 32)} h={38} color={T.sketch ? T.highlight : C.accent} seed={`tool${label}`} style={{ position: "absolute" }} /> : null}
+        {icon ? <Glyph name={icon} size={15} color={strong ? (T.sketch ? T.ink : T.onAccent) : C.accent} weight={1.4} /> : null}
+        <Text style={[st.toolText, strong && { color: T.sketch ? T.ink : T.onAccent, fontWeight: "700" }]}>{label}</Text>
+      </View>
+    </Press>
   );
 }
 
@@ -256,47 +272,59 @@ function DayScreen({ day, onGo, onBack, onTask, onEvent }: { day: string; onGo: 
           </View>
         }
       />
-      <View style={st.dayHead}>
-        <Text style={st.dayTitle}>
-          {cap(WD_LONG[d.getDay()])} {d.getDate()}
-        </Text>
-        <Text style={st.daySub}>
-          {relative ? `${relative} · ` : ""}
-          {monthLong(d.getMonth())} {d.getFullYear()}
-        </Text>
-      </View>
+      <PageHeader title={`${cap(WD_LONG[d.getDay()])} ${d.getDate()}`} subtitle={`${relative ? `${relative} · ` : ""}${monthLong(d.getMonth())} ${d.getFullYear()}`} />
       <CalendarAccess />
       <ScrollView
         {...swipe}
         refreshControl={<RefreshControl refreshing={a.loading} onRefresh={() => void agenda.changedOutside()} />}
         contentContainerStyle={{ paddingBottom: 140 }}
       >
-        {allDay.length ? <SectionHeader title="Tutto il giorno" /> : null}
-        {allDay.map((e) => (
-          <Pressable key={`${e.id}-${e.start.getTime()}`} onPress={() => onEvent(e)} style={({ pressed }) => [st.timed, pressed && { backgroundColor: C.line }]}>
-            <HandBar color={e.color} style={{ marginLeft: 16 }} />
-            <Text style={[st.timedTitle, /^\s*✓/.test(e.title) && st.done]} numberOfLines={2}>
-              {e.title}
-            </Text>
-            <RowLine />
-          </Pressable>
-        ))}
+        {allDay.length ? (
+          <Sheet seed={`allday${day}`}>
+            <SectionHeader title="Tutto il giorno" />
+            {allDay.map((e) => (
+              <Pressable key={`${e.id}-${e.start.getTime()}`} onPress={() => onEvent(e)} style={({ pressed }) => [st.timed, pressed && { backgroundColor: C.line }]}>
+                <HandBar color={e.color} style={{ marginLeft: 16 }} />
+                <Text style={[st.timedTitle, /^\s*✓/.test(e.title) && st.done]} numberOfLines={2}>
+                  {e.title}
+                </Text>
+                <RowLine />
+              </Pressable>
+            ))}
+          </Sheet>
+        ) : null}
 
-        {items.length ? <SectionHeader title="Programma" right={`${items.length}`} /> : null}
-        {items.map((x, i) => (
-          <View key={x.key}>
-            {i === nowAt ? <NowLine /> : null}
-            <TimedRow item={x} onTask={onTask} onEvent={onEvent} />
-          </View>
-        ))}
-        {items.length && nowAt === -1 ? <NowLine /> : null}
+        {items.length ? (
+          <Sheet seed={`prog${day}`}>
+            <SectionHeader title="Programma" right={`${items.length}`} />
+            {items.map((x, i) => (
+              <View key={x.key}>
+                {i === nowAt ? <NowLine /> : null}
+                <TimedRow item={x} onTask={onTask} onEvent={onEvent} />
+              </View>
+            ))}
+            {nowAt === -1 ? <NowLine /> : null}
+          </Sheet>
+        ) : null}
 
-        {untimed.length ? <SectionHeader title="Attività" right={`${untimed.filter((x) => !x.done).length} da fare`} /> : null}
-        {untimed.map((x) => (
-          <TaskRow key={x.id} task={x} onPress={() => onTask(x)} />
-        ))}
+        {untimed.length ? (
+          <Sheet seed={`att${day}`}>
+            <SectionHeader title="Attività" right={`${untimed.filter((x) => !x.done).length} da fare`} />
+            {untimed.map((x) => (
+              <TaskRow key={x.id} task={x} onPress={() => onTask(x)} />
+            ))}
+          </Sheet>
+        ) : null}
 
-        {!allDay.length && !items.length && !untimed.length ? <Empty text={doneCount ? "Tutto fatto." : "Niente in programma. Tocca + per aggiungere."} /> : null}
+        {!allDay.length && !items.length && !untimed.length ? (
+          <Sheet seed={`empty${day}`}>
+            <View style={st.emptyDay}>
+              <Glyph name="tab.calendar" size={44} color={T.sketch ? T.pen : C.faint} />
+              <Text style={st.emptyTitle}>{doneCount ? "Tutto fatto." : "Giornata libera"}</Text>
+              <Text style={st.emptyText}>{doneCount ? "Le cose fatte sono qui sotto." : "Niente in programma. Scrivilo sul taccuino o tocca + per aggiungere."}</Text>
+            </View>
+          </Sheet>
+        ) : null}
         {doneCount ? (
           <Pressable onPress={() => setShowDone(!showDone)} style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 16, paddingVertical: 12 }}>
             <Text style={{ flex: 1, color: C.sub }}>{showDone ? "Nascondi le cose fatte" : doneCount === 1 ? "1 cosa fatta" : `${doneCount} cose fatte`}</Text>
@@ -355,17 +383,20 @@ export function CalendarScreen({
 }
 
 const st = themed(() => StyleSheet.create({
-  nav: { flexDirection: "row", alignItems: "center", paddingHorizontal: 20, paddingTop: 6 },
-  monthTitle: { fontSize: 28, fontWeight: "700", color: C.text },
-  year: { fontSize: 13, color: C.sub, marginTop: -2 },
-  tools: { flexDirection: "row", justifyContent: "space-between", paddingHorizontal: 16, paddingTop: 8, paddingBottom: 10 },
-  pill: { paddingHorizontal: 14, paddingVertical: 6 },
-  pillText: { color: C.accent, fontWeight: "600", fontSize: 16 },
+  navBtns: { flexDirection: "row", gap: 10 },
+  navBtn: { width: 42, height: 38, alignItems: "center", justifyContent: "center" },
+  tools: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingHorizontal: 16, paddingBottom: 10 },
+  tool: { height: 38, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingHorizontal: 16 },
+  toolText: { color: C.accent, fontSize: 16 },
+  sheet: { flex: 1, marginHorizontal: 12, marginBottom: 12, paddingTop: 8 },
+  emptyDay: { alignItems: "center", paddingVertical: 28, paddingHorizontal: 24, gap: 8 },
+  emptyTitle: { fontSize: 22, fontWeight: "700", color: C.text },
+  emptyText: { fontSize: 16, color: C.sub, textAlign: "center", lineHeight: 22 },
   banner: { marginHorizontal: 16, marginBottom: 8, padding: 12, borderRadius: 10, backgroundColor: "#FFF4E5" },
   bannerText: { color: "#8A4B00", fontSize: 14 },
-  weekHead: { flexDirection: "row", paddingHorizontal: 8, paddingBottom: 6 },
+  weekHead: { flexDirection: "row", paddingHorizontal: 4, paddingBottom: 6 },
   weekHeadText: { flex: 1, textAlign: "center", fontSize: 14, color: C.sub },
-  weekRow: { flexDirection: "row", paddingHorizontal: 8 },
+  weekRow: { flexDirection: "row", paddingHorizontal: 4 },
   cell: { flex: 1, alignItems: "center", paddingTop: 4, borderRadius: 6, overflow: "hidden" },
   num: { width: 32, height: 32, alignItems: "center", justifyContent: "center" },
   numText: { fontSize: 17, color: C.text },

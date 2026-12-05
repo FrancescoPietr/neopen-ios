@@ -96,14 +96,9 @@ export function useTwos(trigger: unknown, frames: number, onMount = false): numb
 }
 
 /** A screen (or a card) that arrives as if put down on the desk: 4 drawings, a little turned, then still. */
-export function TwosIn({ children, style, seed = "in" }: { children?: ReactNode; style?: StyleProp<ViewStyle>; seed?: string }) {
-  const frame = useTwos(seed, 4, true);
-  const poses = [
-    { opacity: 0.25, transform: [{ translateY: 10 }, { rotate: "-0.8deg" }] },
-    { opacity: 0.7, transform: [{ translateY: 4 }, { rotate: "0.5deg" }] },
-    { opacity: 0.95, transform: [{ translateY: -1 }, { rotate: "-0.2deg" }] },
-  ];
-  return <View style={[{ flex: 1 }, style, frame >= 0 && frame < poses.length ? poses[frame] : null]}>{children}</View>;
+export function TwosIn({ children, style }: { children?: ReactNode; style?: StyleProp<ViewStyle>; seed?: string }) {
+  // (le pagine si aprono ferme: niente movimento all'apertura, sembrava un caricamento)
+  return <View style={[{ flex: 1 }, style]}>{children}</View>;
 }
 
 /** A button pressed like a rubber stamp: it sinks and turns a hair, then comes back in two drawings. */
@@ -231,9 +226,8 @@ export function PaintPatch({ w, h, color, seed, style, jitter = 4 }: { w: number
 export function HandFrame({ children, style, color, fill, weight = 1, seed, shadow, tape }: { children?: ReactNode; style?: StyleProp<ViewStyle>; color?: string; fill?: string; weight?: number; seed?: string; shadow?: boolean; tape?: boolean }) {
   const [size, onLayout] = useSize();
   const s = useSeed(seed);
-  const boil = useTwos(s, 3, true);
   const sk = T.sketch;
-  const k = boil >= 0 ? `${s}~${boil}` : s;
+  const k = s;
   const d = useMemo(() => {
     if (!size.w) return "";
     const amp = Math.min(1.5, Math.max(0.6, size.w / 200));
@@ -445,7 +439,7 @@ function Collage() {
   const v = theme.version;
   const shapes = useMemo(
     () => [
-      { d: roughPatch(W * 0.62, -40, W * 0.55, H * 0.2, "c1", 18), c: T.bg1, st: dryStreaks(W * 0.62, -40, W * 0.55, H * 0.2, "c1", 0.6) },
+      { d: roughPatch(W * 0.8, H * 0.3, W * 0.3, H * 0.16, "c1", 16), c: T.bg1, st: dryStreaks(W * 0.8, H * 0.3, W * 0.3, H * 0.16, "c1", 0.6) },
       { d: roughPatch(-60, H * 0.7, W * 0.45, H * 0.22, "c3", 20), c: T.bg3, st: dryStreaks(-60, H * 0.7, W * 0.45, H * 0.22, "c3", 0.6) },
     ],
     [W, H, v]

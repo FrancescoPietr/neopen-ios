@@ -581,6 +581,7 @@ export function SettingsScreen() {
 
   return (
     <ScrollView style={s.screen} contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
+      <PageHeader title="Impostazioni" inset={false} />
       <Section
         title="Script del PC"
         footer="In Obsidian: Impostazioni → Neo Pen → «Lettura dall'iPhone» → «Crea la nota». Copia la nota e tocca «Incolla»."
@@ -739,6 +740,7 @@ export function LogScreen() {
   };
   return (
     <View style={s.screen}>
+      <PageHeader title="Registro" />
       <FlatList
         data={[...m.log].reverse()}
         keyExtractor={(l) => String(l.id)}

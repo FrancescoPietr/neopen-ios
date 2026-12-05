@@ -20,7 +20,6 @@ import { HomeScreen, LogScreen, SettingsScreen } from "./src/ui/screens";
 
 type Tab = "tasks" | "calendar" | "pen";
 type PenScreen = "home" | "settings" | "log" | "look" | "alerts";
-const PEN_TITLES: Record<PenScreen, string> = { home: "", settings: "Impostazioni", log: "Registro", look: "", alerts: "" };
 
 const TABS: { id: Tab; icon: string; label: string }[] = [
   { id: "tasks", icon: "tab.tasks", label: "Attività" },
@@ -142,7 +141,7 @@ export default function App() {
             // (su uno schermo largo le impostazioni restano larghe come su un telefono, in mezzo: righe lunghe si leggono male)
             <View style={[{ flex: 1 }, wide && styles.narrow]}>
               {/* Aspetto has its own bar (inside it, the drawing screen goes back to Aspetto, not to Penna) */}
-              {pen !== "home" && pen !== "look" && pen !== "alerts" ? <BackBar label="Penna" onPress={() => setPen("home")} title={PEN_TITLES[pen]} /> : null}
+              {pen !== "home" && pen !== "look" && pen !== "alerts" ? <BackBar label="Penna" onPress={() => setPen("home")} /> : null}
               {pen === "home" ? (
                 <HomeScreen go={setPen} />
               ) : pen === "settings" ? (

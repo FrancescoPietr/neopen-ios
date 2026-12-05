@@ -9,7 +9,7 @@ import NeoPenBle from "../../modules/neopen-ble";
 import { DrawScreen } from "./draw";
 import { drawings } from "./theme/drawings";
 import { DrawingsChoice, FontChoice, Pattern, StyleChoice, T, theme, themed } from "./theme/theme";
-import { BackBar, Dot, Glyph, HandCheck, HandFrame, HandRing, RowLine, Text, TextInput } from "./theme/ui";
+import { BackBar, Dot, Glyph, HandCheck, HandFrame, HandRing, PageHeader, RowLine, Text, TextInput } from "./theme/ui";
 
 const useLook = () => useSyncExternalStore(theme.subscribe, () => theme.version);
 
@@ -134,7 +134,7 @@ export function LookScreen({ onBack }: { onBack: () => void }) {
     <View style={{ flex: 1 }}>
     <BackBar label="Penna" onPress={onBack} />
     <ScrollView contentContainerStyle={{ paddingBottom: 60 }}>
-      <Text style={st.big}>Aspetto</Text>
+      <PageHeader title="Aspetto" subtitle="Stile, colori, carta, scrittura" />
 
       {/* preview */}
       <HandFrame style={st.preview} seed="preview">
