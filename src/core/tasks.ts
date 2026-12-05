@@ -45,6 +45,18 @@ const TASK_LINE = /^(\s*)[-*] \[([ xX])\] (.*)$/;
 const PRI: Record<string, Priority> = { "🔺": 1, "⏫": 2, "🔼": 3, "🔽": 4 };
 const PRI_EMOJI: Record<Priority, string> = { 1: "🔺", 2: "⏫", 3: "🔼", 4: "" };
 
+/**
+ * La priorità scritta sul taccuino coi punti esclamativi ("!!! chiamare Marco", "chiamare Marco!!"): "!!!" alta,
+ * "!!" media, "!" bassa. I punti esclamativi non sono testo: si tolgono. Null se non ce ne sono.
+ */
+export function splitBangs(text: string): { text: string; priority: Priority } | null {
+  const m = /(?:^|\s)(!{1,3})(?=\s|$)|(?<=[\p{L}\p{N}])(!{1,3})(?=\s|$)/u.exec(text);
+  if (!m) return null;
+  const n = (m[1] ?? m[2]).length;
+  const rest = (text.slice(0, m.index) + " " + text.slice(m.index + m[0].length)).replace(/\s{2,}/g, " ").trim();
+  return { text: rest, priority: n >= 3 ? 1 : n === 2 ? 2 : 3 };
+}
+
 export interface FileContext {
   /** Vault-relative path, e.g. "Daily/2026-10-23.md". */
   path: string;
@@ -133,6 +145,14 @@ export function parseTaskLine(raw: string): Omit<VaultTask, "id" | "file" | "lin
       priority = PRI[x[1]];
       rest = rest.slice(0, x.index);
       changed = true;
+    }
+  }
+  // punti esclamativi rimasti nel testo (righe scritte da una versione che non li convertiva): sono la priorità
+  {
+    const b = splitBangs(rest);
+    if (b) {
+      if (priority === 4) priority = b.priority;
+      rest = b.text;
     }
   }
   let time: string | null = null;

@@ -268,9 +268,22 @@ function PenOptions() {
       <Toggle label="Accensione automatica" value={info?.autoPowerOn ?? true} onChange={(v) => set("autoPowerOn", v)} />
       <Toggle label="Spegnimento col tappo" value={info?.capPowerOff ?? true} onChange={(v) => set("capPowerOff", v)} />
       <Toggle label="Memoria della penna" value={info?.offlineData ?? true} onChange={(v) => set("offlineData", v)} />
+      <Pressable
+        onPress={() =>
+          Alert.alert("Spegnimento automatico", "Dopo quanti minuti senza scrivere la penna si spegne da sola (anche se dimentichi il tappo).", [
+            ...[5, 10, 20, 30].map((min) => ({
+              text: `${min} minuti`,
+              onPress: () => setMsg(model.setPenShutdown(min) ? "Mandato alla penna: qui sotto vedi se l'ha tenuto." : "La penna non è collegata: togli il tappo, aspetta che si colleghi e riprova."),
+            })),
+            { text: "Annulla", style: "cancel" as const },
+          ])
+        }
+        style={({ pressed }) => pressed && { backgroundColor: C.line }}
+      >
+        <Row label="Spegnimento automatico" value={info ? `dopo ${info.autoShutdown} min` : "—"} />
+      </Pressable>
       {info ? (
         <>
-          <Row label="Spegnimento dopo" value={`${info.autoShutdown} min`} />
           <Row label="Batteria" value={info.battery > 100 ? "in carica" : `${info.battery}%`} />
         </>
       ) : null}

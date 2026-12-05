@@ -39,7 +39,7 @@ export type SessionNote =
   | { type: "pageUpdated"; key: PageKey; newStrokes: number }
   | { type: "syncFinished"; pages: number; newStrokes: number }
   | { type: "battery"; level: number }
-  | { type: "powerOff" }
+  | { type: "powerOff"; reason: number }
   /** Le impostazioni della penna (alla connessione e dopo ogni cambio). */
   | { type: "penSettings"; settings: PenSettings };
 
@@ -173,7 +173,7 @@ export class PenSession {
           6: "cavo di ricarica staccato",
         };
         this.log(`La penna si sta spegnendo: ${why[e.reason] ?? "motivo sconosciuto"} (codice ${e.reason}).`);
-        this.note({ type: "powerOff" });
+        this.note({ type: "powerOff", reason: e.reason });
         break;
       }
       default:
@@ -265,6 +265,15 @@ export class PenSession {
     this.send(kind === "autoPowerOn" ? PenRequest.setAutoPowerOn(on) : kind === "capPowerOff" ? PenRequest.setCapPowerOff(on) : PenRequest.setOfflineData(on));
     const name = kind === "autoPowerOn" ? "Accensione automatica" : kind === "capPowerOff" ? "Spegnimento col tappo" : "Memoria";
     this.log(`${name} della penna: ${on ? "acceso" : "spento"} (dalle impostazioni).`);
+    setTimeout(() => !this.closed && this.send(PenRequest.penStatus()), 800);
+    return true;
+  }
+
+  /** Dalle impostazioni, a mano: dopo quanti minuti senza scrivere la penna si spegne da sola. */
+  changeShutdown(minutes: number): boolean {
+    if (this.closed) return false;
+    this.send(PenRequest.setAutoShutdown(minutes));
+    this.log(`Spegnimento automatico della penna: dopo ${minutes} minuti (dalle impostazioni).`);
     setTimeout(() => !this.closed && this.send(PenRequest.penStatus()), 800);
     return true;
   }

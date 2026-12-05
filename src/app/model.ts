@@ -189,6 +189,14 @@ class AppModel {
   // ---------------------------------------------------------------- pen
 
   /** Dalle impostazioni, solo a mano e con la penna collegata: alla connessione l'app non scrive niente nella penna. */
+  /** Quando la penna si è spenta col tappo l'ultima volta (per accorgersi se si riaccende da sola). */
+  private capOffAt = 0;
+
+  /** Dalle impostazioni, a mano e con la penna collegata: spegnimento automatico dopo N minuti senza scrivere. */
+  setPenShutdown(minutes: number): boolean {
+    return this.session?.changeShutdown(minutes) ?? false;
+  }
+
   setPenOption(kind: "autoPowerOn" | "offlineData" | "capPowerOff", on: boolean): boolean {
     return this.session?.changeSetting(kind, on) ?? false;
   }
@@ -281,6 +289,10 @@ class AppModel {
     switch (n.type) {
       case "authorized":
         this.write(`Penna pronta: ${n.version.deviceName} (firmware ${n.version.firmware}).`);
+        // si è riaccesa subito dopo il tappo (tappo che preme la punta, o tappo non entrato bene): da sapere
+        if (this.capOffAt && Date.now() - this.capOffAt < 60_000)
+          this.write(`Attenzione: la penna si è riaccesa ${Math.round((Date.now() - this.capOffAt) / 1000)} secondi dopo che hai messo il tappo.`);
+        this.capOffAt = 0;
         break;
       case "battery":
         this.battery = n.level;
@@ -316,6 +328,7 @@ class AppModel {
         this.write(n.pages > 0 ? `Memoria della penna letta: ${n.pages} pagine con ${n.newStrokes} tratti nuovi.` : "Memoria della penna letta: niente di nuovo.");
         break;
       case "powerOff":
+        if (n.reason === 4) this.capOffAt = Date.now();
         break;
     }
     this.emit();

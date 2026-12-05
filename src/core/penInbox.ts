@@ -3,7 +3,7 @@
 //   the Obsidian plugin). Each line ends with a block id "^penna-…": when the plugin later transcribes the page it
 //   takes that line over (keeping the tick if you ticked it in the app), so nothing is doubled.
 // - tasks with a time → an event in the iPhone calendar (see phoneEvents.ts).
-import { formatTaskLine, ymd } from "./tasks";
+import { formatTaskLine, splitBangs, ymd } from "./tasks";
 
 export interface DailyNotesConfig {
   folder: string;
@@ -101,19 +101,20 @@ export interface PenTodo {
  * They go at the end of the "Attività" section (created at the end of the note if missing).
  */
 export function addToDaily(text: string | null, todos: PenTodo[], day: string, template: string | null, now = new Date()): string {
-  const lines = todos.map((t, i) =>
-    formatTaskLine({
+  const lines = todos.map((t, i) => {
+    const b = splitBangs(t.title.trim());
+    return formatTaskLine({
       done: false,
-      text: t.title.trim(),
+      text: b ? b.text : t.title.trim(),
       date: t.date && t.date !== day ? t.date : null,
       time: null,
       end: null,
-      priority: 4,
+      priority: b ? b.priority : 4,
       recurrence: null,
       doneDate: null,
       blockId: penBlockId(now.getTime() + i),
-    })
-  );
+    });
+  });
   let content = text ?? (template !== null ? fillTemplate(template, day, day, now) : "");
   content = content.replace(/\r\n/g, "\n");
   const all = content.split("\n");

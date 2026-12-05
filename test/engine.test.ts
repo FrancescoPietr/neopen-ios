@@ -302,3 +302,25 @@ test("handwriting from the app: info, options, add a written page as sample, rem
   assert.equal(disk.apiKey, before.apiKey, "the rest of the settings untouched");
   assert.deepEqual(disk.rules, before.rules);
 });
+
+test("exclamation marks are priority, never text: app parser and quick-read daily lines", async () => {
+  const { parseTaskLine, splitBangs } = await import("../src/core/tasks");
+  const { addToDaily } = await import("../src/core/penInbox");
+  assert.deepEqual(splitBangs("capire video prodotto !!!"), { text: "capire video prodotto", priority: 1 });
+  assert.deepEqual(splitBangs("capire video prodotto!!!"), { text: "capire video prodotto", priority: 1 });
+  assert.deepEqual(splitBangs("!! chiamare Marco"), { text: "chiamare Marco", priority: 2 });
+  assert.equal(splitBangs("niente qui"), null);
+  const t = parseTaskLine("- [ ] Guazola video Joseph !")!;
+  assert.equal(t.title, "Guazola video Joseph");
+  assert.equal(t.priority, 3);
+  const out = addToDaily(null, [{ title: "capire video prodotto!!!", date: "" }], "2026-12-05", null);
+  assert.ok(out.includes("capire video prodotto 🔺"), out);
+  assert.ok(!out.includes("!!!"));
+});
+
+test("a retraced line is recognised (new ink on top of the old one), new writing is not", async () => {
+  const { retracedShare } = await import("../plugin/src/transcribe/Transcriber");
+  const line = (y: number, dx = 0) => ({ t: 1, tip: 0, color: 0, pts: Array.from({ length: 30 }, (_, i) => [10 + i * 0.3 + dx, y + Math.sin(i) * 0.3, 500]).flat() });
+  assert.ok(retracedShare([line(20, 0.05)], [line(20)], 2) > 0.9);
+  assert.ok(retracedShare([line(20, 15)], [line(20)], 2) < 0.1);
+});

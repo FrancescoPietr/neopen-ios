@@ -175,7 +175,7 @@ struct TaskRow: View {
   let theme: LiveTheme
   var size: CGFloat = 15
   var body: some View {
-    HStack(spacing: 8) {
+    HStack(spacing: size * 0.5) {
       ZStack {
         // il cerchio col colore della priorità (rosso, arancio, blu), come nell'app; senza priorità quello normale
         let ring = item.color.map { Color(hex: $0) } ?? theme.soft
@@ -205,11 +205,23 @@ struct LockView: View {
     if state.kind == "today" {
       let events = state.comingEvents(Date())
       let tasks = state.items.filter { !$0.done }
-      // the lock screen gives at most ~160 points: 5 rows, 4 when there are both
-      let both = !events.isEmpty && !tasks.isEmpty
-      let evN = min(events.count, both ? max(2, 4 - min(tasks.count, 2)) : 5)
-      let taskN = min(tasks.count, (both ? 4 : 5) - evN)
-      VStack(alignment: .leading, spacing: 4) {
+      // the lock screen gives at most ~160 points: the appointments (at most 2 when there are tasks), then ALL the
+      // tasks: the urgent ones (priority high / medium) in full size, the others small on two columns
+      let evN = min(events.count, tasks.isEmpty ? 5 : (tasks.count > 6 ? 1 : 2))
+      let urgent = tasks.filter { ($0.priority ?? 4) <= 2 }
+      let others = tasks.filter { ($0.priority ?? 4) > 2 }
+      // height left for the tasks: 160 − padding 24 − header 26 − the appointments (20 each) and their rule (6);
+      // a big task row takes ~21, a row of the two small columns ~17
+      let room = 108.0 - Double(evN) * 20.0 - (evN > 0 ? 6.0 : 0.0)
+      let fitAllBig = Double(tasks.count) * 21.0 <= room
+      let bigN = fitAllBig ? tasks.count : min(urgent.count, max(1, Int((room - 17.0) / 21.0)))
+      let big = fitAllBig ? tasks : Array(urgent.prefix(bigN))
+      let small = fitAllBig ? [] : Array(urgent.dropFirst(bigN)) + others
+      var smallRows = max(0, Int((room - Double(big.count) * 21.0) / 17.0))
+      if small.count + state.more > smallRows * 2 { smallRows = max(0, smallRows - 1) } // a line for "e altre N"
+      let smallN = min(small.count, smallRows * 2)
+      let hidden = small.count - smallN + state.more
+      VStack(alignment: .leading, spacing: 3) {
         HStack {
           Text(state.title).font(theme.font(18, bold: true)).foregroundStyle(theme.ink)
           Spacer()
@@ -217,23 +229,40 @@ struct LockView: View {
         }
         ForEach(Array(events.prefix(evN)), id: \.self) { e in
           HStack(spacing: 8) {
-            ColorBar(color: Color(hex: e.color ?? state.accent)).frame(height: 18)
+            ColorBar(color: Color(hex: e.color ?? state.accent)).frame(height: 17)
             Text(e.title).font(theme.font(15)).foregroundStyle(theme.ink).lineLimit(1)
             Spacer(minLength: 4)
             Text(e.time).font(theme.font(12)).foregroundStyle(theme.soft).lineLimit(1)
             EventClock(item: e, theme: theme, size: 15)
           }
         }
-        if both && taskN > 0 {
+        if evN > 0 && !tasks.isEmpty {
           HandRule(profile: nil, seed: "live").stroke(theme.soft.opacity(0.35), style: StrokeStyle(lineWidth: 1, lineCap: .round)).frame(height: 3)
         }
-        ForEach(Array(tasks.prefix(taskN)), id: \.self) { TaskRow(item: $0, theme: theme) }
+        ForEach(big, id: \.self) { TaskRow(item: $0, theme: theme, size: 15) }
+        if smallN > 0 {
+          let shown = Array(small.prefix(smallN))
+          let half = (shown.count + 1) / 2
+          HStack(alignment: .top, spacing: 10) {
+            VStack(alignment: .leading, spacing: 3) {
+              ForEach(Array(shown.prefix(half)), id: \.self) { TaskRow(item: $0, theme: theme, size: 12) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .leading, spacing: 3) {
+              ForEach(Array(shown.dropFirst(half)), id: \.self) { TaskRow(item: $0, theme: theme, size: 12) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+          }
+        }
+        if hidden > 0 {
+          Text("e altre \(hidden)").font(theme.font(11)).foregroundStyle(theme.soft)
+        }
         if events.isEmpty && tasks.isEmpty {
           Text("Tutto fatto").font(theme.font(15)).foregroundStyle(theme.soft)
         }
       }
       .padding(.horizontal, 16)
-      .padding(.vertical, 13)
+      .padding(.vertical, 12)
     } else if state.kind == "event" {
       HStack(spacing: 12) {
         ColorBar(color: Color(hex: state.color)).frame(height: 46)

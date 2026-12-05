@@ -93,6 +93,7 @@ function baseState() {
 async function updateLive(tasks: VaultTask[], events: CalEvent[], onScreen: boolean): Promise<void> {
   if (!NeoPenBle.liveEnabled()) return;
   const s = alerts.get();
+  const LIVE_TASKS = 24;
   const existing = NeoPenBle.liveList();
   // the two separate ones of the previous version: replaced by the single card
   for (const a of existing) if (a.kind !== "today") await NeoPenBle.liveEnd(a.id, 0);
@@ -114,9 +115,15 @@ async function updateLive(tasks: VaultTask[], events: CalEvent[], onScreen: bool
     end: now,
     color: T.accent,
     // il colore della priorità (come nell'app e nei widget): il cerchio del task sul blocco schermo
-    items: t.open.slice(0, 5).map((x) => ({ title: x.title, time: x.time ?? "", done: false, ...(PRIORITY_HEX[x.priority] ? { color: PRIORITY_HEX[x.priority] } : {}) })),
+    // tutte le attività da fare (le urgenti la scheda le disegna più grandi, le altre piccole su due colonne)
+    items: t.open.slice(0, LIVE_TASKS).map((x) => ({
+      title: x.title.length > 48 ? `${x.title.slice(0, 47)}…` : x.title,
+      time: x.time ?? "",
+      done: false,
+      ...(PRIORITY_HEX[x.priority] ? { color: PRIORITY_HEX[x.priority], priority: x.priority } : {}),
+    })),
     events: evs,
-    more: Math.max(0, t.open.length - 5),
+    more: Math.max(0, t.open.length - LIVE_TASKS),
     done: t.done,
     total: t.total,
     ...baseState(),

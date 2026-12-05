@@ -738,6 +738,15 @@ export class Transcriber {
     const today = new Date(Number.isFinite(writtenAt) ? writtenAt : Date.now()).toLocaleDateString("sv-SE");
     const H = letterHeight(visible);
     for (const e of edits) {
+      // riga ripassata (la scrittura nuova sta sopra quella vecchia, per far leggere lettere perse): serve a
+      // correggere quella riga, mai a scriverne una nuova (niente doppioni, anche in un altro giorno)
+      const retrace = !e.strikes.length && retracedShare(e.added, e.old, H) >= 0.6;
+      const skipRetrace = (why: string) => {
+        if (!retrace) return false;
+        for (const st of e.added) handled.add(st);
+        this.log(`Pagina ${key.page}: riga ripassata, ${why}: la lascio com'è (niente riga nuova).`);
+        return true;
+      };
       const black = new Set<Stroke>([...e.strikes, ...e.added]);
       const red = new Set<Stroke>(e.strikes);
       const all = strokeBounds([...e.old, ...e.strikes, ...e.added]);
@@ -771,6 +780,7 @@ export class Transcriber {
         this.onSpend(r.cost);
         if (knownLine && (r.line || r.remove)) r.n = 1;
         if (!r.n || (!r.remove && !r.line)) {
+          if (skipRetrace("non trovo la riga nella nota")) continue;
           this.log(`Pagina ${key.page}: una modifica su una riga già scritta (${e.why.join(", ")}) ma non trovo la riga nella nota: la trascrivo come testo nuovo.`);
           continue;
         }
@@ -803,12 +813,20 @@ export class Transcriber {
               .replace(/(?:^|\s)(?:alle|ore|dalle)?\s*\d{1,2}[:.]\d{2}(?:\s*-\s*\d{1,2}[:.]\d{2})?(?=\s|$)/gi, " ")
               .replace(/(?:^|\s)(?:oggi|domani|dopodomani)(?=\s|$)/gi, " ")
           );
-        // senza cancellature le parole della riga restano tutte (si può solo aggiungere)
-        if (!r.remove && !e.strikes.length && !words(fixed).includes(words(target.text))) {
+        // senza cancellature le parole della riga restano tutte (si può solo aggiungere); ripassando invece la si
+        // rilegge per correggerla: basta che sia ancora la stessa riga (parole quasi uguali)
+        if (!r.remove && retrace && !words(fixed).includes(words(target.text))) {
+          if (wordsOverlap(words(target.text), words(fixed)) < 0.5) {
+            skipRetrace(`riletta sembra un'altra riga («${fixed}»)`);
+            continue;
+          }
+          this.log(`Pagina ${key.page}: riga ripassata, riletta: «${target.text.trim()}» → «${fixed}».`);
+        } else if (!r.remove && !e.strikes.length && !words(fixed).includes(words(target.text))) {
           this.log(`Pagina ${key.page}: la riga «${target.text.trim()}» riletta perdeva parole («${fixed}»): la lascio com'è.`);
           continue;
         }
         if (!r.remove && !words(fixed)) {
+          if (skipRetrace("riletta restava vuota")) continue;
           this.log(`Pagina ${key.page}: la riga «${target.text.trim()}» riletta restava vuota: la lascio com'è.`);
           continue;
         }
@@ -878,6 +896,7 @@ export class Transcriber {
         this.log(r.remove ? `Riga cancellata sulla carta: «${target.text.trim()}».` : `Riga cambiata sulla carta (${e.why.join(", ")}): «${next.trim()}».`);
       } catch (err) {
         this.log(`Modifica di una riga: ${(err as Error)?.message ?? err}`);
+        skipRetrace("non sono riuscito a rileggerla");
       }
     }
     return handled;
@@ -2438,4 +2457,50 @@ export function timesOfLines(boxes: ({ minX: number; minY: number; maxX: number;
  */
 export function plausibleTime(t: number): boolean {
   return t > Date.UTC(2024, 0, 1) && t < Date.now() + 2 * 86_400_000;
+}
+
+/** Quota dei punti dei tratti nuovi che passano sopra l'inchiostro vecchio della riga (riga ripassata). */
+export function retracedShare(added: Stroke[], old: Stroke[], H: number): number {
+  const r = 0.35 * H;
+  const cell = Math.max(r, 0.05);
+  const grid = new Map<string, number[]>();
+  for (const st of old)
+    for (let i = 0; i + 1 < st.pts.length; i += 3) {
+      const k = `${Math.floor(st.pts[i] / cell)},${Math.floor(st.pts[i + 1] / cell)}`;
+      let g = grid.get(k);
+      if (!g) grid.set(k, (g = []));
+      g.push(st.pts[i], st.pts[i + 1]);
+    }
+  let all = 0;
+  let on = 0;
+  for (const st of added)
+    for (let i = 0; i + 1 < st.pts.length; i += 3) {
+      all++;
+      const x = st.pts[i];
+      const y = st.pts[i + 1];
+      const cx = Math.floor(x / cell);
+      const cy = Math.floor(y / cell);
+      let hit = false;
+      for (let dx = -1; dx <= 1 && !hit; dx++)
+        for (let dy = -1; dy <= 1 && !hit; dy++) {
+          const g = grid.get(`${cx + dx},${cy + dy}`);
+          if (!g) continue;
+          for (let j = 0; j < g.length; j += 2) if (Math.hypot(g[j] - x, g[j + 1] - y) <= r) {
+            hit = true;
+            break;
+          }
+        }
+      if (hit) on++;
+    }
+  return all ? on / all : 0;
+}
+
+/** Parole in comune tra due righe (con tolleranza per le parole lette male: "vdeo" / "video"). */
+function wordsOverlap(a: string, b: string): number {
+  const A = a.split(" ").filter(Boolean);
+  const B = b.split(" ").filter(Boolean);
+  if (!A.length || !B.length) return 0;
+  let hit = 0;
+  for (const x of A) if (B.some((y) => x === y || similar(x, y) || (x.length >= 3 && y.startsWith(x)) || (y.length >= 3 && x.startsWith(y)))) hit++;
+  return hit / A.length;
 }

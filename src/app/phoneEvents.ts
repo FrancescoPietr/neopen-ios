@@ -15,7 +15,7 @@ import { renderNewStrokesPng } from "../core/render";
 import { looseTitle, sameTitle } from "../core/similar";
 import { PageStore } from "../core/store";
 import { toBase64 } from "../core/bytes";
-import { parseYmd } from "../core/tasks";
+import { parseYmd, splitBangs } from "../core/tasks";
 import { agenda } from "./agenda";
 import { refreshOutputs } from "./outputs";
 import { readJson, writeJson } from "./files";
@@ -417,7 +417,7 @@ export class PhoneEvents {
       const key = `e|${looseTitle(e.title)}|${start.toISOString().slice(0, 16)}`;
       if (made.has(key)) continue;
       const when = start.toLocaleString("it-IT", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-      const r = await agenda.penEvent({ title: e.title, start, end: e.end ? new Date(e.end) : null, note: `Scritto con la penna (pagina ${label}).` }, this.config().calendarIds);
+      const r = await agenda.penEvent({ title: splitBangs(e.title)?.text || e.title, start, end: e.end ? new Date(e.end) : null, note: `Scritto con la penna (pagina ${label}).` }, this.config().calendarIds);
       if (r === "noAccess") {
         left.push(e);
         this.tellOnce("cal", "Eventi dalla penna in attesa: apri l'app e consenti l'accesso al calendario (Calendario → Consenti), poi li aggiungo.");

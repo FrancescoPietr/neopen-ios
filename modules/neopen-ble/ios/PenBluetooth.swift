@@ -305,12 +305,22 @@ extension PenBluetooth: CBCentralManagerDelegate {
     notifyChar = nil
     log(error.map { "Penna scollegata (\($0.localizedDescription))." } ?? "Penna scollegata.")
     emit("onClosed")
-    // pending again right away: at the next power-on iOS reconnects it by itself
+    // pending again: at the next power-on iOS reconnects it by itself. Se è la penna ad aver chiuso (si è spenta: tappo,
+    // tasto, inattività) si aspetta qualche secondo: mentre si spegne non la si riprende al volo (resterebbe accesa)
     if knownID == peripheral.identifier {
-      central.connect(peripheral, options: nil)
       state = "waiting"
-      // e la si cerca anche per servizio: alla prossima accensione può presentarsi con un altro identificativo
-      watchForPen()
+      let penOff = (error as? CBError)?.code == .peripheralDisconnected
+      let rearm = { [weak self] in
+        guard let self, let central = self.central, self.state == "waiting", self.knownID == peripheral.identifier else { return }
+        central.connect(self.peripheral ?? peripheral, options: nil)
+        // e la si cerca anche per servizio: alla prossima accensione può presentarsi con un altro identificativo
+        self.watchForPen()
+      }
+      if penOff {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4, execute: rearm)
+      } else {
+        rearm()
+      }
     } else {
       state = "noPen"
     }

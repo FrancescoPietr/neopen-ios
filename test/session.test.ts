@@ -1,4 +1,5 @@
 // The whole flow with a simulated pen: connection, memory, acks, live mode, interruptions.
+import { PenRequest } from "../src/core/protocol";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { PageKey } from "../src/core/models";
@@ -225,4 +226,11 @@ test("live strokes sent before the pen says the page go to the last page instead
   const live = out.filter((e) => e.type === "liveStroke");
   assert.equal(live.length, 1, JSON.stringify(out));
   assert.equal(live[0].key.page, 23);
+});
+
+test("pen auto-shutdown: command is setting 2 with the minutes on two bytes", () => {
+  const bytes = [...PenRequest.setAutoShutdown(5)];
+  const i = bytes.indexOf(0x05);
+  assert.ok(i >= 0);
+  assert.deepEqual(bytes.slice(i + 1, i + 6), [3, 0, 2, 5, 0]);
 });

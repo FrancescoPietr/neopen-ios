@@ -65,6 +65,8 @@ export const PenRequest = {
   setCapPowerOff: (on: boolean) => build(Cmd.settingChangeRequest, (w) => w.putShort(2).put(3).put(on ? 1 : 0)),
   /** Memoria dei tratti scritti senza telefono: impostazione 7 della penna. */
   setOfflineData: (on: boolean) => build(Cmd.settingChangeRequest, (w) => w.putShort(2).put(7).put(on ? 1 : 0)),
+  /** Spegnimento automatico dopo N minuti senza scrivere (impostazione 2 della penna, minuti su 2 byte). */
+  setAutoShutdown: (minutes: number) => build(Cmd.settingChangeRequest, (w) => w.putShort(3).put(2).putShort(minutes)),
 
   /** Live strokes from all notebooks. (While connected like this, the pen does NOT store them in memory.) */
   onlineAllNotes: () => build(Cmd.onlineDataRequest, (w) => w.putShort(2).put(0xff).put(0xff)),
