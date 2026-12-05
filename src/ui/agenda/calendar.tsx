@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Svg, { Path } from "react-native-svg";
 import { GestureResponderEvent, Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
-import { BackBar, Dot, Glyph, HandBar, HandFrame, HandLine, HandRing, NowMark, PaintPatch, RowLine, Text } from "../theme/ui";
+import { BackBar, Dot, Glyph, HandBar, HandFrame, HandLine, HandRing, NowMark, PaintPatch, RowLine, Text, usePull } from "../theme/ui";
 import { roughLine } from "../theme/rough";
 import { T, theme, themed } from "../theme/theme";
 import { agenda, CalEvent, visibleEvents } from "../../app/agenda";
@@ -273,6 +273,7 @@ function TimedRow({ item, onTask, onEvent }: { item: Timed; onTask: (t: VaultTas
 
 function DayScreen({ day, onGo, onBack, onTask, onEvent }: { day: string; onGo: (d: string) => void; onBack: () => void; onTask: (t: VaultTask) => void; onEvent: (e: CalEvent) => void }) {
   const a = useAgenda();
+  const pull = usePull(() => agenda.reloadAll());
   useEvents(addDays(day, -1), addDays(day, 1));
   const swipe = useSwipe(() => onGo(addDays(day, -1)), () => onGo(addDays(day, 1)));
   const [showDone, setShowDone] = useState(false);
@@ -321,7 +322,7 @@ function DayScreen({ day, onGo, onBack, onTask, onEvent }: { day: string; onGo: 
       <CalendarAccess />
       <ScrollView
         {...swipe}
-        refreshControl={<RefreshControl refreshing={a.loading} onRefresh={() => void agenda.changedOutside()} />}
+        refreshControl={<RefreshControl {...pull} />}
         contentContainerStyle={{ paddingBottom: 140 }}
       >
         {allDay.length ? <SectionHeader title="Tutto il giorno" /> : null}

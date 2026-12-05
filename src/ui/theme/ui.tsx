@@ -96,6 +96,27 @@ export function useTwos(trigger: unknown, frames: number, onMount = false): numb
 }
 
 /** A screen (or a card) that arrives as if put down on the desk: 4 drawings, a little turned, then still. */
+/**
+ * Pull-to-refresh that spins only when you pull. Tied to the agenda's "loading" instead, the spinner also appeared on
+ * the automatic re-reads (pen, calendar, back to the app) and pushed the whole page down by itself every so often.
+ */
+export function usePull(run: () => Promise<unknown>): { refreshing: boolean; onRefresh: () => void } {
+  const [refreshing, setRefreshing] = useState(false);
+  const busy = useRef(false);
+  const onRefresh = () => {
+    if (busy.current) return;
+    busy.current = true;
+    setRefreshing(true);
+    void run()
+      .catch(() => undefined)
+      .finally(() => {
+        busy.current = false;
+        setRefreshing(false);
+      });
+  };
+  return { refreshing, onRefresh };
+}
+
 export function TwosIn({ children, style }: { children?: ReactNode; style?: StyleProp<ViewStyle>; seed?: string }) {
   // (le pagine si aprono ferme: niente movimento all'apertura, sembrava un caricamento)
   return <View style={[{ flex: 1 }, style]}>{children}</View>;

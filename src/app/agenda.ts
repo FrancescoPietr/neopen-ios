@@ -606,6 +606,13 @@ class Agenda {
     this.log(`«${c.title}»: ${when(from)} → ${when(start)} (cambiato sulla carta, anche nel calendario).`);
   }
 
+  /** Pulled down by hand: notes, calendars and events read again (awaited, for the spinner). */
+  async reloadAll(): Promise<void> {
+    this.syncCalendars();
+    this.dropEvents();
+    await this.refresh();
+  }
+
   /** The phone changed the vault or the calendar by itself (pen): lists read again if the app is showing them. */
   changedOutside(): void {
     if (!this.started) return;
@@ -613,9 +620,13 @@ class Agenda {
     this.dropEvents();
   }
 
+  /**
+   * The events are read again. The old ones stay on screen until the new ones arrive (each day is replaced when it is
+   * read again): emptied, the lists vanished and came back a moment later, and the page jumped by itself.
+   */
   private dropEvents(): void {
     this.loadedRanges = [];
-    this.set({ events: {}, eventsEpoch: this.snap.eventsEpoch + 1 });
+    this.set({ eventsEpoch: this.snap.eventsEpoch + 1 });
   }
 
   async addEvent(q: QuickAdd, calendarId: string | null): Promise<boolean> {

@@ -2,7 +2,7 @@
 // Filters (priority, without a date, added in the app, done, labels) in a menu.
 import { useEffect, useState } from "react";
 import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
-import { Glyph, HandFrame, PageHeader, PaintPatch, Press, SPACE, Text } from "../theme/ui";
+import { Glyph, HandFrame, PageHeader, PaintPatch, Press, SPACE, Text, usePull } from "../theme/ui";
 import { T, themed } from "../theme/theme";
 import { agenda, isAppTask } from "../../app/agenda";
 import { byDateTime, labels, overdue } from "../../core/taskStore";
@@ -124,11 +124,14 @@ function NextEvent() {
   const a = useAgenda();
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
-    const d = new Date();
-    void agenda.loadEvents(new Date(d.getFullYear(), d.getMonth(), d.getDate()), new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1));
     const tm = setInterval(() => setNow(Date.now()), 30_000);
     return () => clearInterval(tm);
   }, []);
+  // read again when the calendar changes (otherwise the card stayed with the old events, or disappeared)
+  useEffect(() => {
+    const d = new Date();
+    void agenda.loadEvents(new Date(d.getFullYear(), d.getMonth(), d.getDate()), new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1));
+  }, [a.eventsEpoch, a.calendarAccess, a.calendars.length, today()]);
   const ev = (a.events[today()] ?? []).filter((e) => !e.allDay && e.end.getTime() > now).sort((x, y) => x.start.getTime() - y.start.getTime())[0];
   if (!ev) return null;
   const mins = Math.round((ev.start.getTime() - now) / 60_000);
@@ -214,6 +217,7 @@ function FilterMenu({ value, onPick, onClose }: { value: Filter; onPick: (f: Fil
 
 export function TasksScreen({ onTask }: { onTask: (t: VaultTask) => void }) {
   const a = useAgenda();
+  const pull = usePull(() => agenda.reloadAll());
   const [filter, setFilter] = useState<Filter>({ kind: "all" });
   const [menu, setMenu] = useState(false);
   const list = filter.kind === "all" ? [] : applyFilter(a.tasks, filter);
@@ -241,7 +245,7 @@ export function TasksScreen({ onTask }: { onTask: (t: VaultTask) => void }) {
           </Pressable>
         </View>
       ) : null}
-      <ScrollView refreshControl={<RefreshControl refreshing={a.loading} onRefresh={() => void agenda.refresh()} />} contentContainerStyle={{ paddingBottom: 140 }}>
+      <ScrollView refreshControl={<RefreshControl {...pull} />} contentContainerStyle={{ paddingBottom: 140 }}>
         {filter.kind === "all" ? (
           <>
             <TodayBar />
