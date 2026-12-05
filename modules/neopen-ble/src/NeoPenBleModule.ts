@@ -10,6 +10,8 @@ declare class NeoPenBleModule extends NativeModule<NeoPenBleModuleEvents> {
   forgetPen(): void;
   /** Closes the link (the pen stays remembered and reconnects at the next power-on). */
   disconnect(): void;
+  /** The connected pen isn't the remembered one (different MAC): drop it and wait for the right one. */
+  rejectPen(): void;
   /** Bytes for the pen, base64. */
   send(base64: string): void;
   /** A few extra seconds from iOS to finish work in the background; returns an id for endBackgroundTask. */

@@ -41,6 +41,8 @@ export interface Settings {
   /** Spegnimento della penna quando metti il tappo: come lo vuoi. Di base sì. */
   penCapPowerOff?: boolean;
   /** Le impostazioni della penna l'ultima volta che si è collegata (per vederle anche a penna spenta). */
+  /** MAC della tua penna (dalla prima connessione): un'altra penna Neo vicina non viene collegata al suo posto. */
+  penMac?: string;
   penInfo?: { autoPowerOn: boolean; offlineData: boolean; capPowerOff?: boolean; battery: number; autoShutdown: number; at: number };
 }
 
@@ -209,6 +211,18 @@ class AppModel {
     void (async () => {
       try {
         await s.start();
+        // un'altra penna Neo con lo stesso nome (si cerca per nome quando la tua cambia identificativo): non si tocca
+        const mac = s.version?.mac;
+        if (mac && /[1-9a-f]/.test(mac)) {
+          if (!this.settings.penMac) this.update({ penMac: mac });
+          else if (mac !== this.settings.penMac) {
+            this.write(`Collegata un'altra penna (${mac}), non la tua (${this.settings.penMac}).`);
+            s.closed = true;
+            this.memoryRead = true; // (non è la tua: niente avviso "si è spenta troppo presto")
+            NeoPenBle.rejectPen();
+            return;
+          }
+        }
         await s.syncMemory();
         this.lastProblem = null;
         this.phase = this.settings.live ? { kind: "listening" } : { kind: "idle" };
@@ -311,7 +325,10 @@ class AppModel {
 
   searchPen = () => NeoPenBle.searchPen();
   stopSearch = () => NeoPenBle.stopSearch();
-  forgetPen = () => NeoPenBle.forgetPen();
+  forgetPen = () => {
+    this.update({ penMac: undefined });
+    NeoPenBle.forgetPen();
+  };
   sendNow = () => void this.uploader.flush();
 
   /** Reads again everything written so far and adds what is missing from the calendar and the tasks. */

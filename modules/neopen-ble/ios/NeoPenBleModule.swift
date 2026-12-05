@@ -41,6 +41,10 @@ public class NeoPenBleModule: Module {
       DispatchQueue.main.async { PenBluetooth.shared.forgetPen() }
     }
 
+    Function("rejectPen") {
+      DispatchQueue.main.async { PenBluetooth.shared.rejectPen() }
+    }
+
     Function("disconnect") {
       DispatchQueue.main.async { PenBluetooth.shared.disconnect() }
     }
