@@ -230,3 +230,45 @@ export function box(x: number, y: number, w: number, h: number, round = 0): Stro
     [x, y + r - 1],
   ];
 }
+
+// ---------------------------------------------------------------- sketchbook: paint, sheets, shading
+
+/** A patch of paint (or a piece of paper): an uneven shape, its sides bulging, never a clean rectangle. */
+export function roughPatch(x: number, y: number, w: number, h: number, seed: string, j = 5): string {
+  const r = rng(seed + "pt");
+  const k = Math.min(j, w / 6, h / 6);
+  const pts: Pt[] = [
+    [x + r() * k, y + r() * k],
+    [x + w * 0.5 + (r() - 0.5) * k * 2, y + (r() - 0.5) * k],
+    [x + w - r() * k, y + r() * k],
+    [x + w + (r() - 0.5) * k, y + h * 0.5 + (r() - 0.5) * k * 2],
+    [x + w - r() * k, y + h - r() * k],
+    [x + w * 0.5 + (r() - 0.5) * k * 2, y + h + (r() - 0.5) * k],
+    [x + r() * k, y + h - r() * k],
+    [x + (r() - 0.5) * k, y + h * 0.5 + (r() - 0.5) * k * 2],
+  ];
+  return "M" + pts.map(([a, b]) => `${f(a)} ${f(b)}`).join("L") + "Z";
+}
+
+/** Streaks of a dry brush (to draw in the paper color over a paint patch): the paint never covers evenly. */
+export function dryStreaks(x: number, y: number, w: number, h: number, seed: string, density = 1): string {
+  const r = rng(seed + "ds");
+  const n = Math.round(((w * h) / 140) * density);
+  let d = "";
+  for (let i = 0; i < n; i++) {
+    const sx = x + r() * w;
+    const sy = y + r() * h;
+    const len = 2 + r() * Math.min(18, w / 3);
+    d += `M${f(sx)} ${f(sy)}L${f(sx + len)} ${f(sy + (r() - 0.5) * 1.2)}`;
+  }
+  return d;
+}
+
+/** Hatched shadow outside a box (right side and bottom), as in a sketch: gives the paper a little depth. */
+export function hatchShadow(w: number, h: number, seed: string, s = 7): string {
+  const r = rng(seed + "hs");
+  let d = "";
+  for (let yy = 8; yy < h + s; yy += 5) d += `M${f(w + 2 + r() * 1.5)} ${f(Math.min(yy, h + s))}L${f(w + s)} ${f(yy - s + 2)}`;
+  for (let xx = 8; xx < w; xx += 5) d += `M${f(xx)} ${f(h + s)}L${f(xx + s - 2)} ${f(h + 2 + r() * 1.5)}`;
+  return d;
+}

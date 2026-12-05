@@ -23,13 +23,41 @@ export interface Palette {
   red: string;
   green: string;
   orange: string;
+  /** Sketchbook: the drawn lines (a ballpoint pen), the pieces of paper, the marker, the priorities, the collage. */
+  pen: string;
+  sheet: string;
+  highlight: string;
+  prio1: string;
+  prio2: string;
+  prio3: string;
+  bg1: string;
+  bg2: string;
+  bg3: string;
   dark: boolean;
 }
+
+/** Every color you can change by hand (Aspetto → Colori), besides paper, ink and accent. */
+export const COLOR_SLOTS = [
+  { id: "pen", name: "Tratti a penna", hint: "Contorni, righe, caselle." },
+  { id: "sheet", name: "Fogli", hint: "I pezzi di carta sotto le sezioni." },
+  { id: "highlight", name: "Pennarello", hint: "La scheda aperta, le cose evidenziate." },
+  { id: "prio1", name: "Priorità alta", hint: "!!!" },
+  { id: "prio2", name: "Priorità media", hint: "!!" },
+  { id: "prio3", name: "Priorità bassa", hint: "!" },
+  { id: "red", name: "Rosso", hint: "In ritardo, cancellare, errori." },
+  { id: "green", name: "Verde", hint: "Collegata, fatto." },
+  { id: "bg1", name: "Collage 1", hint: "Le forme dietro ai fogli." },
+  { id: "bg2", name: "Collage 2", hint: "" },
+  { id: "bg3", name: "Collage 3", hint: "" },
+] as const;
+export type ColorSlot = (typeof COLOR_SLOTS)[number]["id"];
 
 export interface ColorChoice {
   paper: string;
   ink: string;
   accent: string;
+  /** Colors changed one by one (the others follow paper, ink and accent). */
+  custom?: Partial<Record<ColorSlot, string>>;
 }
 
 export interface Preset extends ColorChoice {
@@ -58,6 +86,8 @@ export const SWATCHES = [
   "#1C1C1E", "#1E2A44", "#203A72", "#3A2A1A", "#4A2C34", "#2F4F3A", "#5B2A86", "#EDEBE3", "#E6E1D6",
   // accents
   "#D2453F", "#E5484D", "#FF7A59", "#EB8909", "#F2C14E", "#2F6B4F", "#1E9E4A", "#2F6FDB", "#0A63D6", "#7B5CD6", "#B4436C",
+  // sketchbook: ballpoint, markers, collage
+  "#26356E", "#3F63B0", "#E4603F", "#EE9450", "#E7AE34", "#8DBA98", "#6FA0C8", "#C98BB5", "#FBF7EE",
 ];
 
 const clamp = (n: number) => Math.max(0, Math.min(255, Math.round(n)));
@@ -105,6 +135,11 @@ export function makePalette(c: ColorChoice): Palette {
   // ink too close to the paper (e.g. both light): the text would vanish, so it is pushed away
   if (contrast(ink, paper) < 3) ink = dark ? "#F2EFE8" : "#1C1C1E";
   const card = dark ? mix(paper, "#FFFFFF", 0.06) : mix(paper, "#FFFFFF", 0.55);
+  const own = (k: ColorSlot, def: string) => {
+    const v = c.custom?.[k];
+    return v && isHex(v) ? toHex(parseHex(v)!) : def;
+  };
+  const red = own("red", dark ? "#FF6B61" : "#C8372D");
   return {
     paper,
     card,
@@ -115,9 +150,19 @@ export function makePalette(c: ColorChoice): Palette {
     rule: mix(ink, paper, dark ? 0.84 : 0.86),
     accent,
     onAccent: contrast("#FFFFFF", accent) >= contrast("#1C1C1E", accent) ? "#FFFFFF" : "#1C1C1E",
-    red: dark ? "#FF6B61" : "#C8372D",
-    green: dark ? "#5FD08A" : "#2E8B4E",
+    red,
+    green: own("green", dark ? "#5FD08A" : "#2E8B4E"),
     orange: dark ? "#FFB054" : "#C8730B",
+    // a ballpoint pen: blue-ish ink, but close to the writing so any look stays coherent
+    pen: own("pen", dark ? mix(ink, "#9DB2F0", 0.45) : mix(ink, "#26356E", 0.75)),
+    sheet: own("sheet", dark ? mix(paper, "#FFFFFF", 0.1) : mix(paper, "#FFFFFF", 0.6)),
+    highlight: own("highlight", dark ? "#C9952A" : "#E7AE34"),
+    prio1: own("prio1", dark ? "#F07A5E" : "#E4603F"),
+    prio2: own("prio2", dark ? "#F2A764" : "#EE9450"),
+    prio3: own("prio3", dark ? "#7E9BE0" : "#3F63B0"),
+    bg1: own("bg1", dark ? "#8A3A2B" : "#E4603F"),
+    bg2: own("bg2", dark ? "#2E4374" : "#3F63B0"),
+    bg3: own("bg3", dark ? "#3F6A4E" : "#8DBA98"),
     dark,
   };
 }

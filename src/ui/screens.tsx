@@ -3,11 +3,12 @@ import * as Clipboard from "expo-clipboard";
 import * as Sharing from "expo-sharing";
 import { useMemo, useState, useSyncExternalStore } from "react";
 import { ActivityIndicator, Alert, FlatList, Image, Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
-import { Dot, Glyph, HandFrame, HandSwitch, RowLine, Text, TextInput } from "./theme/ui";
+import { Dot, Glyph, HandFrame, HandSwitch, Press, RowLine, Text, TextInput } from "./theme/ui";
 import { T, themed } from "./theme/theme";
 import { agenda } from "../app/agenda";
 import { model, Snapshot } from "../app/model";
 import { handwriting, HandwritingInfo } from "../app/pageNotes";
+import { onboarding } from "./onboarding";
 import { notebookId, notebookLabel, pageId } from "../core/models";
 
 export const useModel = (): Snapshot => useSyncExternalStore(model.subscribe, model.getSnapshot);
@@ -52,7 +53,7 @@ function Section({ title, footer, children }: { title?: string; footer?: string;
   return (
     <View style={s.section}>
       {title ? <Text style={s.sectionTitle}>{title}</Text> : null}
-      <HandFrame style={s.card}>{children}</HandFrame>
+      <HandFrame style={s.card} fill={T.sketch ? T.sheet : undefined}>{children}</HandFrame>
       {footer ? <Text style={s.footer}>{footer}</Text> : null}
     </View>
   );
@@ -70,21 +71,21 @@ function Row({ label, value, color }: { label: string; value?: string; color?: s
 
 function Button({ label, onPress, disabled, color = C.blue, busy }: { label: string; onPress: () => void; disabled?: boolean; color?: string; busy?: boolean }) {
   return (
-    <Pressable onPress={onPress} disabled={disabled || busy} style={({ pressed }) => [s.row, pressed && { backgroundColor: C.line }]}>
+    <Press onPress={onPress} disabled={disabled || busy} style={s.row}>
       {busy ? <ActivityIndicator color={C.blue} /> : <Text style={[s.button, { color: disabled ? C.gray : color }]}>{label}</Text>}
       <RowLine />
-    </Pressable>
+    </Press>
   );
 }
 
 function IconButton({ icon, label, onPress }: { icon: string; label: string; onPress: () => void }) {
   return (
-    <Pressable onPress={onPress} style={({ pressed }) => [s.row, { gap: 12 }, pressed && { backgroundColor: C.line }]}>
-      <Glyph name={icon} size={22} color={C.blue} />
+    <Press onPress={onPress} style={[s.row, { gap: 12 }]}>
+      <Glyph name={icon} size={22} color={T.sketch ? T.pen : C.blue} />
       <Text style={[s.button, { color: C.text, flex: 1 }]}>{label}</Text>
       <Glyph name="nav.next" size={14} color={C.gray} />
       <RowLine />
-    </Pressable>
+    </Press>
   );
 }
 
@@ -137,7 +138,7 @@ function status(m: Snapshot): { title: string; detail: string; color: string; sy
 function StatusCard({ m }: { m: Snapshot }) {
   const st = status(m);
   return (
-    <HandFrame style={s.status} color={st.color} weight={1.3}>
+    <HandFrame style={s.status} color={st.color} weight={1.3} fill={T.sketch ? T.sheet : undefined} tape={T.sketch}>
       <View style={s.badge}>
         <Glyph name={st.symbol} size={40} color={st.color} />
       </View>
@@ -668,7 +669,10 @@ export function SettingsScreen() {
           />
         ) : null}
       </Section>
-    </ScrollView>
+          <Section footer="Le pagine che spiegano l'app e la preparano (penna, vault, chiave, calendario, stile).">
+        <Button label="Rivedi l'introduzione" onPress={() => onboarding.again()} />
+      </Section>
+</ScrollView>
   );
 }
 

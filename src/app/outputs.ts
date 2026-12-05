@@ -13,7 +13,18 @@ import { CalEvent, agenda } from "./agenda";
 import { alerts, eventKey } from "./alerts";
 
 /** I colori della priorità (gli stessi dell'app e dei widget); la 4 (nessuna) resta col colore normale. */
-const PRIORITY_HEX: Record<number, string> = { 1: "#D1453B", 2: "#EB8909", 3: "#246FE0" };
+/** The priority colors of the look (Aspetto → Colori), also on the lock screen. */
+const PRIORITY_HEX: Record<number, string> = {
+  get 1() {
+    return T.prio1;
+  },
+  get 2() {
+    return T.prio2;
+  },
+  get 3() {
+    return T.prio3;
+  },
+};
 
 const taskKey = (t: VaultTask) => `${t.file}|${t.title}|${t.date ?? ""}|${t.time ?? ""}`;
 const hm = (d: Date) => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;

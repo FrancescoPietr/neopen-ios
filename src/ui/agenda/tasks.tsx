@@ -7,7 +7,7 @@ import { themed } from "../theme/theme";
 import { agenda, isAppTask } from "../../app/agenda";
 import { byDateTime, labels, overdue } from "../../core/taskStore";
 import { Priority, VaultTask, addDays, parseYmd } from "../../core/tasks";
-import { C, Empty, PRIORITY_COLOR, SectionHeader, TaskRow, today, useAgenda } from "./common";
+import { C, Empty, PRIORITY_COLOR, SectionHeader, Sheet, TaskRow, today, useAgenda } from "./common";
 
 const cap = (x: string) => x.replace(/^\p{L}/u, (c) => c.toUpperCase());
 const WD = ["domenica", "lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato"];
@@ -38,48 +38,60 @@ function Planned({ onTask }: { onTask: (t: VaultTask) => void }) {
 
   return (
     <>
-      {late.length ? <SectionHeader title="In ritardo" color={C.red} right={String(late.length)} /> : null}
-      {late.map((x) => (
-        <TaskRow key={x.id} task={x} showDate onPress={() => onTask(x)} />
-      ))}
-
-      <SectionHeader title={`Oggi · ${longDate(t)}`} right={todo ? `${todo} da fare` : undefined} />
-      {openToday.length ? openToday.map((x) => <TaskRow key={x.id} task={x} onPress={() => onTask(x)} />) : <Text style={st.free}>{doneToday.length ? "Tutto fatto per oggi." : "Niente per oggi."}</Text>}
-      {doneToday.length ? (
-        <Pressable onPress={() => setShowDone(!showDone)} style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 16, paddingVertical: 8 }}>
-          <Text style={{ flex: 1, color: C.sub }}>{doneToday.length === 1 ? "1 fatta" : `${doneToday.length} fatte`}</Text>
-          <Glyph name={showDone ? "nav.down" : "nav.next"} size={14} color={C.sub} />
-        </Pressable>
+      {late.length ? (
+        <Sheet seed="late">
+          <SectionHeader title="In ritardo" color={C.red} right={String(late.length)} />
+          {late.map((x) => (
+            <TaskRow key={x.id} task={x} showDate onPress={() => onTask(x)} />
+          ))}
+        </Sheet>
       ) : null}
-      {showDone ? doneToday.map((x) => <TaskRow key={x.id} task={x} onPress={() => onTask(x)} />) : null}
+
+      <Sheet seed="today" tape>
+        <SectionHeader title={`Oggi · ${longDate(t)}`} right={todo ? `${todo} da fare` : undefined} />
+        {openToday.length ? openToday.map((x) => <TaskRow key={x.id} task={x} onPress={() => onTask(x)} />) : <Text style={st.free}>{doneToday.length ? "Tutto fatto per oggi." : "Niente per oggi."}</Text>}
+        {doneToday.length ? (
+          <Pressable onPress={() => setShowDone(!showDone)} style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 16, paddingVertical: 8 }}>
+            <Text style={{ flex: 1, color: C.sub }}>{doneToday.length === 1 ? "1 fatta" : `${doneToday.length} fatte`}</Text>
+            <Glyph name={showDone ? "nav.down" : "nav.next"} size={14} color={C.sub} />
+          </Pressable>
+        ) : null}
+        {showDone ? doneToday.map((x) => <TaskRow key={x.id} task={x} onPress={() => onTask(x)} />) : null}
+      </Sheet>
 
       {[...byDay.entries()].map(([d, list]) => (
-        <View key={d}>
+        <Sheet key={d} seed={`d${d}`}>
           <SectionHeader title={d === addDays(t, 1) ? `Domani · ${longDate(d)}` : cap(longDate(d))} right={String(list.length)} />
           {list.map((x) => (
             <TaskRow key={x.id} task={x} onPress={() => onTask(x)} />
           ))}
-        </View>
+        </Sheet>
       ))}
 
-      {later.length ? <SectionHeader title="Più avanti" right={String(later.length)} /> : null}
-      {later.map((x) => (
-        <TaskRow key={x.id} task={x} showDate onPress={() => onTask(x)} />
-      ))}
+      {later.length ? (
+        <Sheet seed="later">
+          <SectionHeader title="Più avanti" right={String(later.length)} />
+          {later.map((x) => (
+            <TaskRow key={x.id} task={x} showDate onPress={() => onTask(x)} />
+          ))}
+        </Sheet>
+      ) : null}
 
       {undated.length ? (
-        <Pressable onPress={() => setShowUndated(!showUndated)} style={{ flexDirection: "row", alignItems: "flex-end" }}>
-          <View style={{ flex: 1 }}>
-            <SectionHeader title="Senza data" right={String(undated.length)} />
-          </View>
-          <Glyph name={showUndated ? "nav.down" : "nav.next"} size={14} color={C.sub} style={{ marginRight: 16, marginBottom: 8 }} />
-        </Pressable>
+        <Sheet seed="undated">
+          <Pressable onPress={() => setShowUndated(!showUndated)} style={{ flexDirection: "row", alignItems: "flex-end" }}>
+            <View style={{ flex: 1 }}>
+              <SectionHeader title="Senza data" right={String(undated.length)} />
+            </View>
+            <Glyph name={showUndated ? "nav.down" : "nav.next"} size={14} color={C.sub} style={{ marginRight: 16, marginBottom: 8 }} />
+          </Pressable>
+          {showUndated
+            ? undated.map((x) => (
+                <TaskRow key={x.id} task={x} onPress={() => onTask(x)} />
+              ))
+            : null}
+        </Sheet>
       ) : null}
-      {showUndated
-        ? undated.map((x) => (
-            <TaskRow key={x.id} task={x} onPress={() => onTask(x)} />
-          ))
-        : null}
       {!late.length && !todays.length && !next.length && !later.length && !undated.length ? <Empty text="Nessuna attività. Tocca + per aggiungerne una." /> : null}
     </>
   );

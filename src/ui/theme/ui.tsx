@@ -1,11 +1,11 @@
 // Building blocks that follow the look: texts in the chosen handwriting and colors, and everything that would be a
 // perfect digital shape (lines, boxes, circles, check boxes, switches, dots) drawn as if with a pen.
-import { createContext, ReactNode, useContext, useMemo, useRef, useState } from "react";
-import { LayoutChangeEvent, Pressable, StyleProp, StyleSheet, Text as RNText, TextInput as RNTextInput, TextInputProps, TextProps, TextStyle, View, ViewStyle } from "react-native";
-import Svg, { Circle, Defs, Line, Path, Pattern, Rect } from "react-native-svg";
+import { createContext, ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { Image, LayoutChangeEvent, Pressable, PressableProps, StyleProp, StyleSheet, Text as RNText, TextInput as RNTextInput, TextInputProps, TextProps, TextStyle, View, ViewStyle, useWindowDimensions } from "react-native";
+import Svg, { Circle, ClipPath, Defs, G, Line, Path, Pattern, Rect } from "react-native-svg";
 import { ELEMENT } from "./catalog";
 import { drawings } from "./drawings";
-import { drawnPath, drawnPathIn, profileLine, roughBlob, roughCircle, roughLine, roughRect, strokesPath } from "./rough";
+import { drawnPath, drawnPathIn, dryStreaks, hatchShadow, profileLine, roughBlob, roughCircle, roughLine, roughPatch, roughRect, strokesPath } from "./rough";
 import { T, theme } from "./theme";
 
 /** A hand line between two points: yours (drawn with the pen) if there is one, else the app's. */
@@ -60,6 +60,67 @@ export function Text({ style, children, ...rest }: TextProps) {
 
 export function TextInput({ style, placeholderTextColor, ...rest }: TextInputProps) {
   return <RNTextInput {...rest} placeholderTextColor={placeholderTextColor ?? T.faint} selectionColor={T.accent} style={adapt(style, false)} />;
+}
+
+// ---------------------------------------------------------------- animation "on twos"
+
+/** Hand-made animation: 12 drawings a second (every frame held for two of a film's 24), never smooth. */
+export const TWOS_MS = 83;
+
+/**
+ * Plays `frames` drawings, one every 83 ms, each time `trigger` changes (and once at the start if `onMount`).
+ * Returns the drawing on screen (0…frames-1) or -1 when still.
+ */
+export function useTwos(trigger: unknown, frames: number, onMount = false): number {
+  const [frame, setFrame] = useState(onMount ? 0 : -1);
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current && !onMount) {
+      first.current = false;
+      return;
+    }
+    first.current = false;
+    let i = 0;
+    setFrame(0);
+    const t = setInterval(() => {
+      i++;
+      if (i >= frames) {
+        clearInterval(t);
+        setFrame(-1);
+      } else setFrame(i);
+    }, TWOS_MS);
+    return () => clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [trigger]);
+  return frame;
+}
+
+/** A screen (or a card) that arrives as if put down on the desk: 4 drawings, a little turned, then still. */
+export function TwosIn({ children, style, seed = "in" }: { children?: ReactNode; style?: StyleProp<ViewStyle>; seed?: string }) {
+  const frame = useTwos(seed, 4, true);
+  const poses = [
+    { opacity: 0.25, transform: [{ translateY: 10 }, { rotate: "-0.8deg" }] },
+    { opacity: 0.7, transform: [{ translateY: 4 }, { rotate: "0.5deg" }] },
+    { opacity: 0.95, transform: [{ translateY: -1 }, { rotate: "-0.2deg" }] },
+  ];
+  return <View style={[{ flex: 1 }, style, frame >= 0 && frame < poses.length ? poses[frame] : null]}>{children}</View>;
+}
+
+/** A button pressed like a rubber stamp: it sinks and turns a hair, then comes back in two drawings. */
+export function Press({ style, children, ...rest }: PressableProps & { style?: StyleProp<ViewStyle>; children?: ReactNode }) {
+  const [down, setDown] = useState(false);
+  const back = useTwos(down, 2);
+  const tilt = useRef((Math.random() - 0.5) * 1.6).current;
+  const pose = down
+    ? { transform: [{ scale: 0.96 }, { rotate: `${tilt}deg` }] }
+    : back === 0
+      ? { transform: [{ scale: 1.02 }, { rotate: `${-tilt / 2}deg` }] }
+      : null;
+  return (
+    <Pressable {...rest} onPressIn={(e) => (setDown(true), rest.onPressIn?.(e))} onPressOut={(e) => (setDown(false), rest.onPressOut?.(e))} style={[style, pose]}>
+      {children}
+    </Pressable>
+  );
 }
 
 // ---------------------------------------------------------------- size of a view
@@ -140,21 +201,67 @@ export function RowLine({ left = 16 }: { left?: number }) {
   return <HandLine style={{ position: "absolute", left, right: 8, bottom: -3 }} />;
 }
 
-/** A box drawn by hand around its content (cards, buttons). `fill` = the paper inside. */
-export function HandFrame({ children, style, color, fill, weight = 1, seed }: { children?: ReactNode; style?: StyleProp<ViewStyle>; color?: string; fill?: string; weight?: number; seed?: string }) {
+/** A patch of paint with dry-brush streaks (the paper shows through): highlights, priorities, the open tab. */
+export function PaintPatch({ w, h, color, seed, style, jitter = 4 }: { w: number; h: number; color: string; seed: string; style?: StyleProp<ViewStyle>; jitter?: number }) {
+  const shape = useMemo(() => (T.sketch ? roughPatch(1, 1, w - 2, h - 2, seed, jitter) : roughBlob(w / 2, h / 2, Math.min(w, h) / 2 - 1, seed, 0.06)), [w, h, seed, jitter, theme.version]);
+  const streaks = useMemo(() => (T.sketch ? dryStreaks(0, 0, w, h, seed, 0.9) : ""), [w, h, seed, theme.version]);
+  const id = `pp${seed.replace(/[^a-z0-9]/gi, "")}`;
+  return (
+    <Svg width={w} height={h} style={style} pointerEvents="none">
+      <Defs>
+        <ClipPath id={id}>
+          <Path d={shape} />
+        </ClipPath>
+      </Defs>
+      <Path d={shape} fill={color} />
+      {streaks ? (
+        <G clipPath={`url(#${id})`}>
+          <Path d={streaks} stroke={T.paper} strokeWidth={1.1} strokeLinecap="round" opacity={0.55} />
+        </G>
+      ) : null}
+    </Svg>
+  );
+}
+
+/**
+ * A box drawn by hand around its content (cards, buttons). `fill` = the paper inside.
+ * Sketchbook: the pen goes round twice (the corners cross), the inside is a piece of paper with uneven edges, a hatched
+ * shadow outside on bigger boxes, and a strip of tape if asked. The lines "boil" for a moment when the box appears.
+ */
+export function HandFrame({ children, style, color, fill, weight = 1, seed, shadow, tape }: { children?: ReactNode; style?: StyleProp<ViewStyle>; color?: string; fill?: string; weight?: number; seed?: string; shadow?: boolean; tape?: boolean }) {
   const [size, onLayout] = useSize();
   const s = useSeed(seed);
-  const d = useMemo(
-    () => (size.w ? roughRect(size.w, size.h, s, 2, Math.min(1.5, Math.max(0.6, size.w / 200)), drawings.get("rule")?.profile) : ""),
-    [size.w, size.h, s, theme.version]
-  );
+  const boil = useTwos(s, 3, true);
+  const sk = T.sketch;
+  const k = boil >= 0 ? `${s}~${boil}` : s;
+  const d = useMemo(() => {
+    if (!size.w) return "";
+    const amp = Math.min(1.5, Math.max(0.6, size.w / 200));
+    const prof = drawings.get("rule")?.profile;
+    return sk ? roughRect(size.w, size.h, k, 2, amp * 1.4, prof) + roughRect(size.w, size.h, k + "2", 3.5, amp * 1.6, prof) : roughRect(size.w, size.h, k, 2, amp, prof);
+  }, [size.w, size.h, k, sk, theme.version]);
+  const big = size.w >= 160 && size.h >= 56;
+  const withShadow = sk && (shadow ?? (big && !!fill));
+  const sh = useMemo(() => (withShadow && size.w ? hatchShadow(size.w, size.h, s) : ""), [withShadow, size.w, size.h, s, theme.version]);
+  const sheet = useMemo(() => (sk && fill && size.w ? roughPatch(2, 2, size.w - 4, size.h - 4, s + "sh", Math.min(6, size.w / 30)) : ""), [sk, fill, size.w, size.h, s, theme.version]);
+  const tp = useMemo(() => (sk && tape && size.w ? roughPatch(size.w - 74, -9, 56, 18, s + "tp", 3) : ""), [sk, tape, size.w, s, theme.version]);
+  const lineColor = color ?? (sk ? T.pen : T.line);
   return (
     <View style={[style, { backgroundColor: undefined }]} onLayout={onLayout}>
-      {fill ? <View style={[StyleSheet.absoluteFill, { backgroundColor: fill, margin: 3, borderRadius: 4 }]} pointerEvents="none" /> : null}
+      {fill && !sk ? <View style={[StyleSheet.absoluteFill, { backgroundColor: fill, margin: 3, borderRadius: 4 }]} pointerEvents="none" /> : null}
+      {sheet ? (
+        <Svg width={size.w} height={size.h} style={StyleSheet.absoluteFill} pointerEvents="none">
+          <Path d={sheet} fill={fill} />
+        </Svg>
+      ) : null}
       {children}
       {d ? (
-        <Svg width={size.w} height={size.h} style={StyleSheet.absoluteFill} pointerEvents="none">
-          <Path d={d} stroke={color ?? T.line} strokeWidth={1.5 * weight} strokeLinecap="round" fill="none" />
+        <Svg width={size.w + 10} height={size.h + 12} style={{ position: "absolute", left: 0, top: tp ? -10 : 0 }} pointerEvents="none">
+          <G transform={tp ? "translate(0 10)" : undefined}>
+            {sh ? <Path d={sh} stroke={T.pen} strokeWidth={1} strokeLinecap="round" opacity={0.45} fill="none" /> : null}
+            <Path d={d} stroke={lineColor} strokeWidth={(sk ? 1.4 : 1.5) * weight} strokeLinecap="round" fill="none" opacity={sk ? 0.9 : 1} />
+            {tp ? <Path d={tp} fill={T.highlight} opacity={0.5} /> : null}
+          </G>
         </Svg>
       ) : null}
     </View>
@@ -162,8 +269,12 @@ export function HandFrame({ children, style, color, fill, weight = 1, seed }: { 
 }
 
 /** The check box of a task: a circle drawn with the pen; ticked = a tick that goes past the circle. */
-export function HandCheck({ done, color, size = 24, onPress }: { done: boolean; color: string; size?: number; onPress?: () => void }) {
+export function HandCheck({ done, color, size = 24, onPress, paint }: { done: boolean; color: string; size?: number; onPress?: () => void; paint?: string }) {
   const s = useSeed();
+  const drawTick = useTwos(done, 4);
+  const sk = T.sketch;
+  const ring2 = useMemo(() => (sk ? roughCircle(size / 2 + 0.6, size / 2 + 0.4, size / 2 - 2.6, size / 2 - 3.4, s + "2", 0.08, -1.2) : ""), [sk, size, s, theme.version]);
+  const blob = useMemo(() => (sk && paint ? roughPatch(size / 2 - 6, size / 2 - 5, 12, 11, s + "p", 2.5) : ""), [sk, paint, size, s, theme.version]);
   const circle = useMemo(() => {
     const drawn = drawings.get("check.empty");
     return drawn?.strokes.length ? drawnPathIn(drawn.strokes, size, size, 1.5) : roughCircle(size / 2, size / 2, size / 2 - 3, size / 2 - 3, s, 0.07);
@@ -175,8 +286,13 @@ export function HandCheck({ done, color, size = 24, onPress }: { done: boolean; 
   return (
     <Pressable onPress={onPress} hitSlop={10} style={{ width: size, height: size }}>
       <Svg width={size + 6} height={size + 6} viewBox={`-3 -3 ${size + 6} ${size + 6}`} style={{ position: "absolute", left: -3, top: -3 }}>
+        {blob && !done ? <Path d={blob} fill={paint} opacity={0.85} /> : null}
         <Path d={circle} stroke={done ? T.faint : color} strokeWidth={1.8} strokeLinecap="round" fill="none" />
-        {done ? <Path d={tick} stroke={T.ink} strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" fill="none" /> : null}
+        {ring2 && !done ? <Path d={ring2} stroke={color} strokeWidth={1.1} strokeLinecap="round" fill="none" opacity={0.7} /> : null}
+        {done ? (
+          // the tick is drawn on twos: a third, two thirds, all of it
+          <Path d={tick} stroke={T.ink} strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" fill="none" strokeDasharray={drawTick >= 0 ? "60 200" : undefined} strokeDashoffset={drawTick >= 0 ? [52, 38, 22, 8][drawTick] : undefined} />
+        ) : null}
       </Svg>
     </Pressable>
   );
@@ -277,6 +393,7 @@ export function Paper({ children, style }: { children?: ReactNode; style?: Style
   const G = 24;
   return (
     <View style={[{ flex: 1, backgroundColor: T.paper }, style]}>
+      {T.sketch ? <Collage /> : null}
       {pattern !== "liscio" ? (
         <Svg width="100%" height="100%" style={StyleSheet.absoluteFill} pointerEvents="none">
           <Defs>
@@ -289,7 +406,41 @@ export function Paper({ children, style }: { children?: ReactNode; style?: Style
           <Rect x="0" y="0" width="100%" height="100%" fill="url(#ruling)" />
         </Svg>
       ) : null}
+      {T.sketch ? <Image source={GRAIN} resizeMode="repeat" style={[StyleSheet.absoluteFill, { opacity: T.dark ? 0.35 : 0.75 }]} pointerEvents="none" /> : null}
       {children}
     </View>
+  );
+}
+
+const GRAIN = require("../../../assets/paper-grain.png");
+
+/**
+ * Behind everything, in the sketchbook style: a few big shapes of paint, faded, on a diagonal (top right, middle left,
+ * bottom left) so they frame the column of content without competing with it, one long pen line and the pencil margin.
+ */
+function Collage() {
+  const { width: W, height: H } = useWindowDimensions();
+  const v = theme.version;
+  const shapes = useMemo(
+    () => [
+      { d: roughPatch(W * 0.62, -40, W * 0.55, H * 0.2, "c1", 18), c: T.bg1, st: dryStreaks(W * 0.62, -40, W * 0.55, H * 0.2, "c1", 0.6) },
+      { d: roughPatch(-50, H * 0.2, 110, H * 0.14, "c2", 14), c: T.bg2, st: dryStreaks(-50, H * 0.2, 110, H * 0.14, "c2", 0.6) },
+      { d: roughPatch(-60, H * 0.7, W * 0.45, H * 0.22, "c3", 20), c: T.bg3, st: dryStreaks(-60, H * 0.7, W * 0.45, H * 0.22, "c3", 0.6) },
+    ],
+    [W, H, v]
+  );
+  const lines = useMemo(() => roughLine(-20, H * 0.24, W + 20, H * 0.15, "cl1", 3) + roughLine(10, 0, 12, H, "cl2", 1.5), [W, H, v]);
+  return (
+    <Svg width={W} height={H} style={StyleSheet.absoluteFill} pointerEvents="none">
+      <G opacity={T.dark ? 0.3 : 0.32}>
+        {shapes.map((x, i) => (
+          <G key={i}>
+            <Path d={x.d} fill={x.c} />
+            <Path d={x.st} stroke={T.paper} strokeWidth={1.2} strokeLinecap="round" opacity={0.6} />
+          </G>
+        ))}
+      </G>
+      <Path d={lines} stroke={T.pen} strokeWidth={1.4} strokeLinecap="round" fill="none" opacity={0.22} />
+    </Svg>
   );
 }

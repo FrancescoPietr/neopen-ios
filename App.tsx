@@ -1,7 +1,8 @@
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { AppState, Linking, Pressable, StyleSheet, View, useWindowDimensions } from "react-native";
-import { BackBar, Glyph, HandFrame, HandLine, Paper, Text } from "./src/ui/theme/ui";
+import { BackBar, Glyph, HandFrame, HandLine, PaintPatch, Paper, Press, Text, TwosIn } from "./src/ui/theme/ui";
+import { Onboarding, onboarding } from "./src/ui/onboarding";
 import { T, theme, themed } from "./src/ui/theme/theme";
 import { roughBlob } from "./src/ui/theme/rough";
 import Svg, { Path } from "react-native-svg";
@@ -83,6 +84,21 @@ export default function App() {
   const showFab = (wide && agendaTab) || tab === "tasks" || (tab === "calendar" && !!day);
   const tabs = wide ? WIDE_TABS : TABS;
   const tabOn = (id: Tab) => (wide && id === "tasks" ? agendaTab : tab === id);
+  // la prima volta: cosa fa l'app e come prepararla (si può rivedere da Impostazioni)
+  const [intro, setIntro] = useState(() => !onboarding.done());
+  useEffect(() => onboarding.subscribe(() => setIntro(true)), []);
+  if (intro) {
+    return (
+      <SafeAreaProvider>
+        <Paper>
+          <SafeAreaView style={styles.root} edges={["top", "left", "right", "bottom"]}>
+            <StatusBar style={T.dark ? "light" : "dark"} />
+            <Onboarding onDone={() => (onboarding.finish(), setIntro(false))} />
+          </SafeAreaView>
+        </Paper>
+      </SafeAreaProvider>
+    );
+  }
 
   return (
     <SafeAreaProvider>
@@ -108,7 +124,7 @@ export default function App() {
           </HandFrame>
         ) : null}
 
-        <View style={{ flex: 1 }}>
+        <TwosIn key={`${tab}-${pen}-${wide}`} seed={`${tab}-${pen}`}>
           {wide && agendaTab ? (
             <View style={styles.split}>
               <View style={{ flex: 1 }}>
@@ -140,7 +156,7 @@ export default function App() {
               )}
             </View>
           ) : null}
-        </View>
+        </TwosIn>
 
         {showFab ? (
           <Pressable onPress={() => setAdding(true)} style={styles.fab}>
@@ -154,10 +170,14 @@ export default function App() {
         <SafeAreaView edges={["bottom"]} style={styles.tabs}>
           <HandLine style={{ position: "absolute", left: 6, right: 6, top: -3 }} seed="tabs" />
           {tabs.map((t) => (
-            <Pressable key={t.id} onPress={() => setTab(t.id)} style={styles.tab}>
-              <Glyph name={t.icon} size={26} color={tabOn(t.id) ? C.accent : T.faint} weight={tabOn(t.id) ? 1.2 : 1} />
-              <Text style={[styles.tabLabel, tabOn(t.id) && { color: C.accent, fontWeight: "700" }]}>{t.label}</Text>
-            </Pressable>
+            <Press key={t.id} onPress={() => setTab(t.id)} style={styles.tab}>
+              <View style={{ width: 46, height: 32, alignItems: "center", justifyContent: "center" }}>
+                {/* sketchbook: the open tab has a stroke of marker behind its icon */}
+                {T.sketch && tabOn(t.id) ? <PaintPatch w={46} h={30} color={T.highlight} seed={`tab${t.id}`} style={{ position: "absolute" }} /> : null}
+                <Glyph name={t.icon} size={26} color={tabOn(t.id) ? (T.sketch ? T.ink : C.accent) : T.faint} weight={tabOn(t.id) ? 1.2 : 1} />
+              </View>
+              <Text style={[styles.tabLabel, tabOn(t.id) && { color: T.sketch ? T.ink : C.accent, fontWeight: "700" }]}>{t.label}</Text>
+            </Press>
           ))}
         </SafeAreaView>
 

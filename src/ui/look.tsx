@@ -3,12 +3,12 @@
 import { useState, useSyncExternalStore } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { CATALOG, Group } from "./theme/catalog";
-import { PRESETS, SWATCHES, isHex, makePalette } from "./theme/colors";
+import { COLOR_SLOTS, PRESETS, SWATCHES, isHex, makePalette } from "./theme/colors";
 import * as Clipboard from "expo-clipboard";
 import NeoPenBle from "../../modules/neopen-ble";
 import { DrawScreen } from "./draw";
 import { drawings } from "./theme/drawings";
-import { DrawingsChoice, FontChoice, Pattern, T, theme, themed } from "./theme/theme";
+import { DrawingsChoice, FontChoice, Pattern, StyleChoice, T, theme, themed } from "./theme/theme";
 import { BackBar, Dot, Glyph, HandCheck, HandFrame, HandRing, RowLine, Text, TextInput } from "./theme/ui";
 
 const useLook = () => useSyncExternalStore(theme.subscribe, () => theme.version);
@@ -87,6 +87,36 @@ function PresetCard({ id, name, paper, ink, accent, on }: { id: string; name: st
   );
 }
 
+/** One of the other colors: what it is, its color now; open to change it. */
+function SlotColor({ id, name, hint }: { id: string; name: string; hint: string }) {
+  const [open, setOpen] = useState(false);
+  const value = (T as unknown as Record<string, string>)[id];
+  const own = !!theme.look.custom?.[id as never];
+  return (
+    <View style={{ paddingHorizontal: 16 }}>
+      <Pressable onPress={() => setOpen(!open)} style={st.slotRow}>
+        <Dot size={24} color={value} />
+        <View style={{ flex: 1 }}>
+          <Text style={st.slotName}>{name}</Text>
+          {hint ? <Text style={st.hint}>{hint}</Text> : null}
+        </View>
+        <Text style={st.hint}>{own ? "scelto da te" : "automatico"}</Text>
+      </Pressable>
+      {open ? (
+        <View>
+          <ColorPicker value={value} onChange={(c) => theme.setColor(id, c)} />
+          {own ? (
+            <Pressable onPress={() => theme.clearColor(id)} style={{ paddingVertical: 8 }}>
+              <Text style={{ color: T.accent, fontSize: 16 }}>Automatico</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
+      <RowLine left={0} />
+    </View>
+  );
+}
+
 export function LookScreen({ onBack }: { onBack: () => void }) {
   useLook();
   const [drawing, setDrawing] = useState<string[] | null>(null);
@@ -130,6 +160,16 @@ export function LookScreen({ onBack }: { onBack: () => void }) {
         ))}
       </ScrollView>
 
+      <Title hint="Sketchbook: carta con la grana, un collage tenue dietro, le sezioni su fogli di carta, contorni ripassati e ombre a tratteggio. Plain: solo le linee fatte a mano.">Stile</Title>
+      <Choice<StyleChoice>
+        value={look.style ?? "sketchbook"}
+        onChange={(v) => theme.set({ style: v })}
+        options={[
+          { value: "sketchbook", label: "Sketchbook" },
+          { value: "plain", label: "Plain" },
+        ]}
+      />
+
       <Title hint="Il colore del foglio dietro a tutto.">Sfondo</Title>
       <ColorPicker value={look.paper} onChange={(c) => theme.set({ paper: c })} />
 
@@ -138,6 +178,11 @@ export function LookScreen({ onBack }: { onBack: () => void }) {
 
       <Title hint="Oggi, pulsanti, frecce, la scelta attiva.">Evidenziatore</Title>
       <ColorPicker value={look.accent} onChange={(c) => theme.set({ accent: c })} />
+
+      <Title hint="Tutti gli altri colori, uno per uno. Tocca un colore per cambiarlo; «Automatico» lo fa seguire di nuovo agli altri.">Colori</Title>
+      {COLOR_SLOTS.map((c) => (
+        <SlotColor key={c.id} id={c.id} name={c.name} hint={c.hint} />
+      ))}
 
       <Title>Carta</Title>
       <Choice<Pattern>
@@ -230,6 +275,8 @@ export function LookScreen({ onBack }: { onBack: () => void }) {
 
 const st = themed(() =>
   StyleSheet.create({
+  slotRow: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 10 },
+  slotName: { fontSize: 17, color: T.ink },
     big: { fontSize: 38, fontWeight: "700", color: T.ink, paddingHorizontal: 16, paddingTop: 4 },
     titleBox: { paddingHorizontal: 16, paddingTop: 22, paddingBottom: 6 },
     title: { fontSize: 20, fontWeight: "700", color: T.ink },

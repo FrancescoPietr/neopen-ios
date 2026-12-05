@@ -7,6 +7,8 @@ import { ColorChoice, Palette, PRESETS, STANDARD, makePalette } from "./colors";
 export type Pattern = "puntini" | "righe" | "quadretti" | "liscio";
 export type FontChoice = "mano" | "sistema";
 export type DrawingsChoice = "standard" | "mine";
+/** Sketchbook: paper grain, collage behind, pieces of paper, double pen lines, hatched shadows. Plain: only the lines (still drawn by hand). */
+export type StyleChoice = "sketchbook" | "plain";
 
 export interface Look extends ColorChoice {
   /** Preset the colors come from ("" = chosen by hand). */
@@ -17,9 +19,10 @@ export interface Look extends ColorChoice {
   textScale: number;
   /** Drawings: the standard ones or yours (made with the pen). */
   drawings: DrawingsChoice;
+  style: StyleChoice;
 }
 
-export const STANDARD_LOOK: Look = { preset: STANDARD.id, paper: STANDARD.paper, ink: STANDARD.ink, accent: STANDARD.accent, pattern: "puntini", font: "mano", textScale: 1, drawings: "standard" };
+export const STANDARD_LOOK: Look = { preset: STANDARD.id, paper: STANDARD.paper, ink: STANDARD.ink, accent: STANDARD.accent, pattern: "puntini", font: "mano", textScale: 1, drawings: "standard", style: "sketchbook", custom: {} };
 
 const FILE = "aspetto.json";
 
@@ -34,6 +37,8 @@ export interface ThemeValues extends Palette {
   hand: boolean;
   /** Multiplier of all text sizes. */
   textScale: number;
+  /** The sketchbook style (else plain). */
+  sketch: boolean;
 }
 
 function compute(look: Look): ThemeValues {
@@ -44,6 +49,7 @@ function compute(look: Look): ThemeValues {
     fontFamily: hand ? HAND_FONT : undefined,
     hand,
     textScale: (hand ? 1.08 : 1) * Math.min(1.3, Math.max(0.85, look.textScale || 1)),
+    sketch: look.style !== "plain",
   };
 }
 
@@ -86,7 +92,18 @@ export const theme = {
   },
   usePreset(id: string): void {
     const p = PRESETS.find((x) => x.id === id);
-    if (p) this.set({ preset: p.id, paper: p.paper, ink: p.ink, accent: p.accent });
+    if (p) this.set({ preset: p.id, paper: p.paper, ink: p.ink, accent: p.accent, custom: {} });
+  },
+  /** One color changed by hand (any of Aspetto → Colori). */
+  setColor(slot: string, c: string): void {
+    if (slot === "paper" || slot === "ink" || slot === "accent") this.set({ [slot]: c } as Partial<Look>);
+    else this.set({ custom: { ...(look.custom ?? {}), [slot]: c }, preset: "" });
+  },
+  /** That color back to the one that follows the others. */
+  clearColor(slot: string): void {
+    const custom = { ...(look.custom ?? {}) } as Record<string, string>;
+    delete custom[slot];
+    this.set({ custom });
   },
   reset(): void {
     this.set({ ...STANDARD_LOOK });

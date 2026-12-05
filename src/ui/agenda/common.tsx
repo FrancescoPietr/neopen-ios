@@ -43,7 +43,21 @@ export const C = {
   },
 };
 
-export const PRIORITY_COLOR: Record<Priority, string> = { 1: "#D1453B", 2: "#EB8909", 3: "#246FE0", 4: "#8E8E93" };
+/** The colors of the priorities (Aspetto → Colori: they can be changed). */
+export const PRIORITY_COLOR: Record<Priority, string> = {
+  get 1() {
+    return T.prio1;
+  },
+  get 2() {
+    return T.prio2;
+  },
+  get 3() {
+    return T.prio3;
+  },
+  get 4() {
+    return T.inkSoft;
+  },
+};
 
 export const today = () => ymd(new Date());
 
@@ -71,7 +85,7 @@ export const hm = (d: Date) => `${String(d.getHours()).padStart(2, "0")}:${Strin
 // ---------------------------------------------------------------- rows
 
 export function Check({ done, priority, onPress }: { done: boolean; priority: Priority; onPress: () => void }) {
-  return <HandCheck done={done} color={priority < 4 ? PRIORITY_COLOR[priority] : T.inkSoft} onPress={onPress} />;
+  return <HandCheck done={done} color={priority < 4 ? PRIORITY_COLOR[priority] : T.inkSoft} paint={priority < 4 ? PRIORITY_COLOR[priority] : undefined} onPress={onPress} />;
 }
 
 export function TaskRow({ task, onPress, showDate, showProject = false }: { task: VaultTask; onPress: () => void; showDate?: boolean; showProject?: boolean }) {
@@ -130,9 +144,28 @@ export function EventRow({ ev, onPress }: { ev: CalEvent; onPress: () => void })
 export function SectionHeader({ title, right, color }: { title: string; right?: string; color?: string }) {
   return (
     <View style={s.sectionHeader}>
-      <Text style={[s.sectionTitle, color ? { color } : null]}>{title}</Text>
+      <View>
+        <Text style={[s.sectionTitle, color ? { color } : null]}>{title}</Text>
+        {/* sketchbook: the title underlined twice with the pen, as in a notebook */}
+        {T.sketch ? (
+          <View style={{ marginTop: -1, width: Math.min(220, 24 + title.length * 8.5) }}>
+            <HandLine color={color ?? T.pen} weight={1.4} seed={`u1${title}`} />
+            <HandLine color={color ?? T.pen} weight={1} seed={`u2${title}`} style={{ marginTop: -3, marginLeft: 6 }} />
+          </View>
+        ) : null}
+      </View>
       {right ? <Text style={s.sectionRight}>{right}</Text> : null}
     </View>
+  );
+}
+
+/** A section on its own piece of paper (sketchbook); in plain, just the section. */
+export function Sheet({ children, seed, tape }: { children: React.ReactNode; seed: string; tape?: boolean }) {
+  if (!T.sketch) return <>{children}</>;
+  return (
+    <HandFrame fill={T.sheet} seed={seed} tape={tape} style={{ marginHorizontal: 10, marginTop: 14, paddingBottom: 8 }}>
+      {children}
+    </HandFrame>
   );
 }
 

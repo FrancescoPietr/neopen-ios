@@ -16,7 +16,7 @@ function Section({ title, footer, children }: { title: string; footer?: string; 
   return (
     <View style={st.section}>
       <Text style={st.sectionTitle}>{title}</Text>
-      <HandFrame style={st.card} seed={`al${title}`}>
+      <HandFrame style={st.card} seed={`al${title}`} fill={T.sketch ? T.sheet : undefined}>
         {children}
       </HandFrame>
       {footer ? <Text style={st.footer}>{footer}</Text> : null}
