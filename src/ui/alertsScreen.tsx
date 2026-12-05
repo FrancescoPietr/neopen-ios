@@ -5,7 +5,7 @@ import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { alerts } from "../app/alerts";
 import { before } from "../core/reminders";
 import { T, themed } from "./theme/theme";
-import { BackBar, HandFrame, HandSwitch, PageHeader, RowLine, SPACE, Text, TextInput } from "./theme/ui";
+import { BackBar, HandFrame, HandSwitch, RowLine, SPACE, Text, TextInput } from "./theme/ui";
 
 const useAlerts = () => useSyncExternalStore(alerts.subscribe, alerts.version);
 
@@ -65,7 +65,7 @@ export function AlertsScreen({ onBack }: { onBack: () => void }) {
     <View style={{ flex: 1 }}>
       <BackBar label="Penna" onPress={onBack} />
       <ScrollView contentContainerStyle={{ paddingBottom: 80 }}>
-        <PageHeader title="Avvisi" subtitle="E la schermata di blocco" />
+        <Text style={st.big}>Avvisi</Text>
 
         <Section title="Avvisi" footer="Per un evento o un'attività puoi scegliere avvisi diversi: tocca l'evento o l'attività e poi «Avvisi».">
           <Toggle label="Avvisi" value={s.on} onChange={(v) => alerts.set({ on: v })} />

@@ -439,7 +439,7 @@ function Collage() {
   const v = theme.version;
   const shapes = useMemo(
     () => [
-      { d: roughPatch(W * 0.8, H * 0.3, W * 0.3, H * 0.16, "c1", 16), c: T.bg1, st: dryStreaks(W * 0.8, H * 0.3, W * 0.3, H * 0.16, "c1", 0.6) },
+      { d: roughPatch(W * 0.62, -40, W * 0.55, H * 0.2, "c1", 18), c: T.bg1, st: dryStreaks(W * 0.62, -40, W * 0.55, H * 0.2, "c1", 0.6) },
       { d: roughPatch(-60, H * 0.7, W * 0.45, H * 0.22, "c3", 20), c: T.bg3, st: dryStreaks(-60, H * 0.7, W * 0.45, H * 0.22, "c3", 0.6) },
     ],
     [W, H, v]
