@@ -14,6 +14,8 @@ import { PageStore } from "../store/PageStore";
 import { NoteRouter } from "../notes/NoteRouter";
 import { Transcriber } from "../transcribe/Transcriber";
 import { PageKey, Stroke, pageId } from "../types";
+import { renderStrokesPng } from "../render/png";
+import { SAMPLE_LANGS, SCHEME_HOW, SampleLang, resolveLang, schemeSections } from "../transcribe/samples";
 
 export const SETTINGS_PATH = ".obsidian/plugins/neo-pen/data.json";
 const LEASE_PATH = "NeoPen/_turno.json";
@@ -209,4 +211,99 @@ export async function transcribePages(opts: PhoneEngineOptions, pages: PhonePage
   await save();
   // il turno resta nostro ancora un po' (come il plugin): scade da solo
   return { status: "ok", pages: todo.map((p) => pageId(p.key)) };
+}
+
+// ---------------------------------------------------------------- la tua calligrafia (dall'app)
+// Le stesse cose di Impostazioni → Neo Pen → La tua calligrafia: lo schema da scrivere, le pagine campione (#alfabeto),
+// quante usarne e la lingua. Si scrive solo quello che si cambia, sopra quello che c'è ora in data.json (Obsidian può
+// salvare la sua copia nello stesso momento: il suo salvataggio unisce, e non toglie quello che cambiamo qui).
+
+/** Come il plugin (Transcriber.REF_PIXELS). */
+const REF_PIXELS = 700_000;
+
+export interface HandwritingInfo {
+  refs: { id: string; path: string; used: boolean }[];
+  enabled: boolean;
+  max: number;
+  lang: string;
+  resolved: SampleLang;
+  langs: { code: string; name: string }[];
+  how: string[];
+  scheme: { title: string; items: string[] }[];
+}
+
+function phoneLang(setting: string | undefined): SampleLang {
+  if (setting && setting !== "auto") return resolveLang(setting);
+  let loc = "";
+  try {
+    loc = Intl.DateTimeFormat().resolvedOptions().locale;
+  } catch {
+    loc = "";
+  }
+  return resolveLang(loc.slice(0, 2) in SAMPLE_LANGS ? loc.slice(0, 2) : "auto");
+}
+
+const refPath = (s: NeoPenSettings, id: string) => `${(s.rootFolder || "NeoPen").replace(/\/+$/, "")}/_alfabeto/${id}.png`;
+
+export function handwritingInfo(io: VaultIO): HandwritingInfo | null {
+  const s = readSettings(io);
+  if (!s) return null;
+  const refs = s.handwritingRefs ?? [];
+  const max = s.handwritingMax || 4;
+  const resolved = phoneLang(s.handwritingLang);
+  return {
+    refs: refs.map((id, i) => ({ id, path: refPath(s, id), used: i >= refs.length - max })),
+    enabled: s.handwritingEnabled !== false,
+    max,
+    lang: s.handwritingLang || "auto",
+    resolved,
+    langs: (Object.keys(SAMPLE_LANGS) as SampleLang[]).map((code) => ({ code, name: SAMPLE_LANGS[code].name })),
+    how: SCHEME_HOW,
+    scheme: schemeSections(resolved),
+  };
+}
+
+/** Cambia solo queste chiavi in data.json (il resto resta com'è sul disco). */
+function patchSettings(io: VaultIO, patch: Partial<NeoPenSettings>): void {
+  const text = io.read(SETTINGS_PATH);
+  if (!text) throw new Error("impostazioni del plugin non trovate nel vault");
+  const data = JSON.parse(text) as Record<string, unknown>;
+  Object.assign(data, patch);
+  io.write(SETTINGS_PATH, JSON.stringify(data, null, 2));
+}
+
+export function setHandwriting(io: VaultIO, patch: { enabled?: boolean; max?: number; lang?: string }): void {
+  const p: Partial<NeoPenSettings> = {};
+  if (patch.enabled !== undefined) p.handwritingEnabled = patch.enabled;
+  if (patch.max !== undefined) p.handwritingMax = Math.max(1, Math.min(6, Math.round(patch.max)));
+  if (patch.lang !== undefined) p.handwritingLang = patch.lang;
+  patchSettings(io, p);
+}
+
+/** Toglie un campione: la pagina torna una pagina normale per le prossime trascrizioni. */
+export function removeHandwritingSample(io: VaultIO, id: string): void {
+  const s = readSettings(io);
+  if (!s) return;
+  const path = refPath(s, id);
+  if (io.stat(path)) io.remove(path);
+  patchSettings(io, { handwritingRefs: (s.handwritingRefs ?? []).filter((x) => x !== id) });
+}
+
+/** Una pagina già scritta (i tratti che ha il telefono) diventa un campione della calligrafia. */
+export function addHandwritingSample(io: VaultIO, page: PhonePage): boolean {
+  install();
+  const s = readSettings(io);
+  if (!s) return false;
+  const png = renderStrokesPng(page.strokes, () => true, s.penMaxForce > 0 ? s.penMaxForce : 1023, undefined, () => false, () => false, [], REF_PIXELS);
+  if (!png) return false;
+  const id = pageId(page.key);
+  const path = refPath(s, id);
+  const dir = path.split("/").slice(0, -1).join("/");
+  if (!io.stat(dir)) io.mkdir(dir);
+  const bin = atob(png.base64);
+  const buf = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
+  io.writeBinary(path, buf);
+  patchSettings(io, { handwritingRefs: [...(s.handwritingRefs ?? []).filter((x) => x !== id), id] });
+  return true;
 }

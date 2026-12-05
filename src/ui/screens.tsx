@@ -1,12 +1,14 @@
 // Screens (UI in Italian: the app is for Francesco).
 import * as Clipboard from "expo-clipboard";
 import * as Sharing from "expo-sharing";
-import { useState, useSyncExternalStore } from "react";
-import { ActivityIndicator, Alert, FlatList, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { useMemo, useState, useSyncExternalStore } from "react";
+import { ActivityIndicator, Alert, FlatList, Image, Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Dot, Glyph, HandFrame, HandSwitch, RowLine, Text, TextInput } from "./theme/ui";
 import { T, themed } from "./theme/theme";
 import { agenda } from "../app/agenda";
 import { model, Snapshot } from "../app/model";
+import { handwriting, HandwritingInfo } from "../app/pageNotes";
+import { pageId } from "../core/models";
 
 export const useModel = (): Snapshot => useSyncExternalStore(model.subscribe, model.getSnapshot);
 
@@ -277,6 +279,166 @@ function PenOptions() {
   );
 }
 
+// ---------------------------------------------------------------- la tua calligrafia
+
+const sampleLabel = (id: string) => {
+  const p = id.split("_");
+  return p.length >= 4 ? `Quaderno ${p[2]} · pag. ${p[3]}` : id;
+};
+
+/** Le pagine #alfabeto (campioni della tua scrittura che Claude guarda a ogni trascrizione): come in Obsidian. */
+function Handwriting() {
+  const m = useModel();
+  const [tick, setTick] = useState(0);
+  const [scheme, setScheme] = useState(false);
+  const [picking, setPicking] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const vault = model.vaultName();
+  const { info, error } = useMemo((): { info: HandwritingInfo | null; error: string | null } => {
+    try {
+      return { info: handwriting.info(), error: null };
+    } catch (e) {
+      return { info: null, error: e instanceof Error ? e.message : String(e) };
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tick, vault, m.settings]);
+  const images = useMemo(() => {
+    const out = new Map<string, string | null>();
+    for (const r of info?.refs ?? []) out.set(r.id, handwriting.image(r.path));
+    return out;
+  }, [info]);
+  const refresh = () => setTick((t) => t + 1);
+  const run = (what: () => void, done?: string) => {
+    try {
+      what();
+      setMsg(done ?? null);
+    } catch (e) {
+      setMsg(`Non riesco: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    refresh();
+  };
+
+  const footer =
+    "Per leggere meglio la tua scrittura (soprattutto il corsivo e i numeri), Claude guarda alcune pagine in cui hai scritto lettere, numeri e parole secondo uno schema. " +
+    "Scrivi quelle pagine con la penna cominciando con #alfabeto in alto: non diventano note, ma campioni della tua calligrafia (vale sia per il telefono sia per Obsidian).";
+
+  if (!vault || !info) {
+    return (
+      <Section title="La tua calligrafia" footer={footer}>
+        <Text style={s.note}>
+          {!vault ? "Scegli prima la cartella del vault (qui sopra): i campioni stanno lì, insieme alle impostazioni del plugin." : error ? `Non riesco a leggere le impostazioni del plugin: ${error}` : "Nel vault non trovo le impostazioni del plugin Neo Pen (.obsidian/plugins/neo-pen)."}
+        </Text>
+      </Section>
+    );
+  }
+
+  const langName = info.lang === "auto" ? `Automatica (${info.langs.find((l) => l.code === info.resolved)?.name ?? info.resolved})` : info.langs.find((l) => l.code === info.lang)?.name ?? info.lang;
+  const chooseLang = () =>
+    Alert.alert("Lingua delle frasi di riferimento", "Le due frasi da copiare nello schema e gli accenti cambiano con la lingua in cui scrivi.", [
+      { text: "Automatica", onPress: () => run(() => handwriting.set({ lang: "auto" })) },
+      ...info.langs.map((l) => ({ text: l.name, onPress: () => run(() => handwriting.set({ lang: l.code })) })),
+      { text: "Annulla", style: "cancel" as const },
+    ]);
+  const chooseMax = () =>
+    Alert.alert("Quante pagine di campioni", "Claude guarda le ultime pagine scritte, fino a questo numero. Ogni pagina aggiunge un po' di costo a ogni trascrizione.", [
+      ...[1, 2, 3, 4, 5, 6].map((n) => ({ text: String(n), onPress: () => run(() => handwriting.set({ max: n })) })),
+      { text: "Annulla", style: "cancel" as const },
+    ]);
+  const remove = (id: string) =>
+    Alert.alert("Togliere questo campione?", `${sampleLabel(id)} non verrà più mandata a Claude come esempio della tua scrittura.`, [
+      { text: "Annulla", style: "cancel" },
+      { text: "Togli", style: "destructive", onPress: () => run(() => handwriting.remove(id), "Campione tolto.") },
+    ]);
+  const used = new Set(info.refs.map((r) => r.id));
+  const pages = [...model.store.pages.values()]
+    .filter((r) => r.strokes.length && !used.has(pageId(r.key)))
+    .sort((a, b) => b.updated - a.updated)
+    .slice(0, 40);
+  const add = (r: (typeof pages)[number]) =>
+    Alert.alert("Usarla come campione?", `${sampleLabel(pageId(r.key))} diventa un esempio della tua scrittura e non verrà più trascritta come nota.`, [
+      { text: "Annulla", style: "cancel" },
+      {
+        text: "Usala",
+        onPress: () => {
+          setPicking(false);
+          run(() => {
+            if (!handwriting.add({ key: r.key, strokes: [...r.strokes] })) throw new Error("la pagina è vuota");
+          }, `${sampleLabel(pageId(r.key))}: aggiunta ai campioni.`);
+        },
+      },
+    ]);
+
+  return (
+    <Section title="La tua calligrafia" footer={footer}>
+      <IconButton icon="write" label="Apri lo schema da scrivere" onPress={() => setScheme(true)} />
+      <Toggle label="Usa i campioni" value={info.enabled} onChange={(v) => run(() => handwriting.set({ enabled: v }))} />
+      <Pressable onPress={chooseMax} style={({ pressed }) => pressed && { backgroundColor: C.line }}>
+        <Row label="Pagine da usare" value={String(info.max)} />
+      </Pressable>
+      <Pressable onPress={chooseLang} style={({ pressed }) => pressed && { backgroundColor: C.line }}>
+        <Row label="Lingua delle frasi" value={langName} />
+      </Pressable>
+      {info.refs.length ? (
+        <ScrollView horizontal contentContainerStyle={{ padding: 12, gap: 12 }} showsHorizontalScrollIndicator={false}>
+          {[...info.refs].reverse().map((r) => {
+            const b64 = images.get(r.id);
+            return (
+              <Pressable key={r.id} onPress={() => remove(r.id)} style={{ width: 120, opacity: r.used ? 1 : 0.45 }}>
+                <View style={{ width: 120, height: 160, backgroundColor: "#fff", borderRadius: 6, overflow: "hidden", borderWidth: 1, borderColor: C.line }}>
+                  {b64 ? <Image source={{ uri: `data:image/png;base64,${b64}` }} style={{ width: "100%", height: "100%" }} resizeMode="contain" /> : null}
+                </View>
+                <Text style={{ fontSize: 13, color: C.sub, marginTop: 4 }}>{sampleLabel(r.id) + (r.used ? "" : " · non usata")}</Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      ) : (
+        <Text style={s.note}>Nessun campione per ora: scrivi una pagina che comincia con #alfabeto.</Text>
+      )}
+      {info.refs.length ? <Text style={s.note}>Tocca un campione per toglierlo. {info.refs.some((r) => !r.used) ? `Vengono usate le ultime ${info.max}.` : ""}</Text> : null}
+      <Button label={picking ? "Chiudi l'elenco delle pagine" : "Aggiungi una pagina già scritta"} onPress={() => setPicking(!picking)} />
+      {picking
+        ? pages.length
+          ? pages.map((r) => (
+              <Pressable key={pageId(r.key)} onPress={() => add(r)} style={({ pressed }) => [pressed && { backgroundColor: C.line }]}>
+                <Row label={sampleLabel(pageId(r.key))} value={`${r.strokes.length} tratti`} />
+              </Pressable>
+            ))
+          : <Text style={s.note}>Sul telefono non ci sono altre pagine.</Text>
+        : null}
+      {msg ? <Text style={s.note}>{msg}</Text> : null}
+
+      <Modal visible={scheme} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setScheme(false)}>
+        <ScrollView style={{ flex: 1, backgroundColor: C.bg }} contentContainerStyle={{ padding: 20, paddingBottom: 60 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", marginBottom: 12 }}>
+            <Text style={{ fontSize: 26, fontWeight: "700", color: C.text, flex: 1 }}>Schema per la tua calligrafia</Text>
+            <Pressable onPress={() => setScheme(false)} hitSlop={12}>
+              <Text style={{ fontSize: 18, color: C.blue }}>Chiudi</Text>
+            </Pressable>
+          </View>
+          {info.how.map((h, i) => (
+            <Text key={i} style={{ fontSize: 15, color: C.sub, marginBottom: 6, lineHeight: 21 }}>
+              • {h}
+            </Text>
+          ))}
+          {info.scheme.map((sec, i) => (
+            <View key={i} style={{ marginTop: 18 }}>
+              <Text style={{ fontSize: 19, fontWeight: "700", color: C.text, marginBottom: 6 }}>
+                {i + 1}. {sec.title}
+              </Text>
+              {sec.items.map((it, j) => (
+                <Text key={j} style={{ fontSize: 17, color: C.text, marginBottom: 6, lineHeight: 24 }} selectable>
+                  {it}
+                </Text>
+              ))}
+            </View>
+          ))}
+        </ScrollView>
+      </Modal>
+    </Section>
+  );
+}
+
 export function SettingsScreen() {
   const m = useModel();
   const st = m.settings;
@@ -346,6 +508,8 @@ export function SettingsScreen() {
       </Section>
 
       <PenOptions />
+
+      <Handwriting />
 
       <Section
         title="Penna → calendario e attività"

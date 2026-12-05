@@ -272,3 +272,33 @@ test("priority written with exclamation marks", async () => {
   assert.equal(bangPriority("fare la spesa"), "fare la spesa");
   assert.equal(bangPriority("già 🔺 !"), "già 🔺 !");
 });
+
+test("handwriting from the app: info, options, add a written page as sample, remove it (only those keys change)", async () => {
+  const { handwritingInfo, setHandwriting, addHandwritingSample, removeHandwritingSample } = await import("../plugin/src/phone/engine");
+  const { io } = vault();
+  const before = JSON.parse(io.read(".obsidian/plugins/neo-pen/data.json")!);
+  const info = handwritingInfo(io)!;
+  assert.equal(info.refs.length, 0);
+  assert.equal(info.enabled, true);
+  assert.equal(info.max, 4);
+  assert.ok(info.scheme.length >= 8 && info.how.length >= 2);
+  setHandwriting(io, { lang: "it", max: 9, enabled: false });
+  const after = handwritingInfo(io)!;
+  assert.equal(after.lang, "it");
+  assert.equal(after.max, 6, "clamped to 1–6");
+  assert.equal(after.enabled, false);
+  assert.ok(after.scheme.some((s) => s.items.some((i) => i.includes("vituperabile"))));
+  const strokes = [];
+  for (let i = 0; i < 6; i++) strokes.push({ t: 1_780_000_000_000 + i, tip: 0, color: 0, pts: [100 + i * 20, 100, 500, 110 + i * 20, 130, 500, 120 + i * 20, 100, 500] });
+  assert.equal(addHandwritingSample(io, { key: { section: 3, owner: 27, note: 746, page: 30 }, strokes }), true);
+  const withRef = handwritingInfo(io)!;
+  assert.deepEqual(withRef.refs.map((r) => r.id), ["3_27_746_30"]);
+  const png = io.readBinary(withRef.refs[0].path)!;
+  assert.deepEqual([...png.slice(1, 4)], [0x50, 0x4e, 0x47], "a real PNG in _alfabeto");
+  removeHandwritingSample(io, "3_27_746_30");
+  assert.equal(handwritingInfo(io)!.refs.length, 0);
+  assert.equal(io.stat(withRef.refs[0].path), null);
+  const disk = JSON.parse(io.read(".obsidian/plugins/neo-pen/data.json")!);
+  assert.equal(disk.apiKey, before.apiKey, "the rest of the settings untouched");
+  assert.deepEqual(disk.rules, before.rules);
+});

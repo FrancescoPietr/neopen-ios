@@ -49,6 +49,47 @@ interface EngineModule {
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const engine: EngineModule = require("../../plugin/src/phone/engine");
 
+// ---------------------------------------------------------------- la tua calligrafia (Impostazioni dell'app)
+
+export interface HandwritingInfo {
+  refs: { id: string; path: string; used: boolean }[];
+  enabled: boolean;
+  max: number;
+  lang: string;
+  resolved: string;
+  langs: { code: string; name: string }[];
+  how: string[];
+  scheme: { title: string; items: string[] }[];
+}
+
+interface HandwritingEngine {
+  handwritingInfo(io: VaultIO): HandwritingInfo | null;
+  setHandwriting(io: VaultIO, patch: { enabled?: boolean; max?: number; lang?: string }): void;
+  removeHandwritingSample(io: VaultIO, id: string): void;
+  addHandwritingSample(io: VaultIO, page: EnginePage): boolean;
+}
+
+/** I campioni della calligrafia, letti e cambiati nel vault come fa il plugin (le stesse impostazioni di Obsidian). */
+export const handwriting = {
+  info(): HandwritingInfo | null {
+    if (!NeoPenBle.vaultFolderName()) return null;
+    return (engine as unknown as HandwritingEngine).handwritingInfo(new NativeVaultIO());
+  },
+  set(patch: { enabled?: boolean; max?: number; lang?: string }): void {
+    (engine as unknown as HandwritingEngine).setHandwriting(new NativeVaultIO(), patch);
+  },
+  remove(id: string): void {
+    (engine as unknown as HandwritingEngine).removeHandwritingSample(new NativeVaultIO(), id);
+  },
+  add(page: EnginePage): boolean {
+    return (engine as unknown as HandwritingEngine).addHandwritingSample(new NativeVaultIO(), page);
+  },
+  /** Immagine del campione (PNG in base64), o null. */
+  image(path: string): string | null {
+    return NeoPenBle.vaultReadBase64(path);
+  },
+};
+
 /** Il vault per il motore: la cartella scelta nell'app (funzioni native, sincrone). */
 class NativeVaultIO implements VaultIO {
   private static check(error: string): void {

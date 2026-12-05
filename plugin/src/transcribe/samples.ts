@@ -46,3 +46,33 @@ export function alphabetScheme(lang: SampleLang): string {
    «${L.sentences[0]}»
    «${L.sentences[1]}»`;
 }
+
+/** Lo schema, per chi scrive (in italiano), con accenti, gruppi di lettere e frasi della lingua scelta. */
+export function schemeSections(lang: SampleLang): { title: string; items: string[] }[] {
+  const L = SAMPLE_LANGS[lang];
+  return [
+    { title: "Stampatello maiuscolo", items: ["A B C D E F G H I J K L M N O P Q R S T U V W X Y Z"] },
+    { title: "Stampatello minuscolo", items: ["a b c d e f g h i j k l m n o p q r s t u v w x y z"] },
+    { title: "Corsivo maiuscolo (se lo usi)", items: ["A B C D E F G H I J K L M N O P Q R S T U V W X Y Z"] },
+    { title: "Corsivo minuscolo (se lo usi)", items: ["a b c d e f g h i j k l m n o p q r s t u v w x y z", "anche legate a coppie: ab bc cd de ef fg gh …"] },
+    { title: "Lettere che si confondono", items: ["ol / d · cl / d · rn / m · nn / m · un / nu · ii / u", `a o e c · lt ll tt · ri / n · ci / a · ${L.pairs}`] },
+    { title: "Numeri e simili", items: ["0 1 2 3 4 5 6 7 8 9", "1 l I · 0 O o · 5 S · 2 z Z · 9 g q"] },
+    { title: "Accenti e simboli", items: [L.accents, "# @ & % € + − = → ← ( ) : ; , . ! ? « » /"] },
+    { title: "Parole frequenti", items: ["le parole che scrivi più spesso: nomi, progetti, sigle (anche quelle in Impostazioni → Parole frequenti)"] },
+    {
+      title: `Le due frasi di riferimento (${L.name})`,
+      items: [
+        "Copiale esattamente, scrivendo come fai di solito, alla tua velocità normale: in corsivo, in stampatello o mischiato, come ti viene. Claude conosce già il testo e lo confronta lettera per lettera con la tua scrittura.",
+        `«${L.sentences[0]}»`,
+        `«${L.sentences[1]}»`,
+      ],
+    },
+  ];
+}
+
+/** Come scrivere le pagine campione (per chi scrive). */
+export const SCHEME_HOW = [
+  "Comincia ogni pagina scrivendo #alfabeto in alto: quella pagina non diventa una nota, ma un esempio della tua scrittura.",
+  "Scrivi come fai di solito. Ripeti ogni cosa più volte e in modi diversi: con calma e di fretta, all'inizio, in mezzo e alla fine di una parola. Più varianti ci sono, meglio Claude riconosce le tue lettere.",
+  "Puoi dividere lo schema su più pagine (quante usarne lo scegli nelle impostazioni, di base 4) e rifare una pagina quando vuoi migliorarla.",
+];
