@@ -84,8 +84,9 @@ export const hm = (d: Date) => `${String(d.getHours()).padStart(2, "0")}:${Strin
 
 // ---------------------------------------------------------------- rows
 
+/** An empty circle in the priority color (filled, it looked already done); the tick when done. */
 export function Check({ done, priority, onPress }: { done: boolean; priority: Priority; onPress: () => void }) {
-  return <HandCheck done={done} color={priority < 4 ? PRIORITY_COLOR[priority] : T.inkSoft} paint={priority < 4 ? PRIORITY_COLOR[priority] : undefined} onPress={onPress} />;
+  return <HandCheck done={done} color={priority < 4 ? PRIORITY_COLOR[priority] : T.inkSoft} onPress={onPress} />;
 }
 
 export function TaskRow({ task, onPress, showDate, showProject = false }: { task: VaultTask; onPress: () => void; showDate?: boolean; showProject?: boolean }) {

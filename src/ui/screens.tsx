@@ -191,7 +191,7 @@ function Battery({ level }: { level: number }) {
 export function HomeScreen({ go }: { go: (screen: "settings" | "log" | "look" | "alerts") => void }) {
   const m = useModel();
   return (
-    <ScrollView style={s.screen} contentContainerStyle={s.content}>
+    <ScrollView style={s.screen} contentContainerStyle={[s.content, { paddingTop: 0 }]}>
       <PageHeader title="Penna" subtitle={m.hasPen ? m.penName || "Neo Smartpen" : "Nessuna penna collegata"} inset={false} />
       <StatusCard m={m} />
 
