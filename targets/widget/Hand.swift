@@ -288,7 +288,7 @@ struct PaintPatch: View {
 }
 
 /// The paper of the app behind widgets and lock screen: its color and ruling; in the sketchbook style also the
-/// grain, two quiet patches of collage in the corners and the margin line drawn with the pen.
+/// grain and two quiet patches of collage in the corners (no margin line: in a widget it was in the way).
 struct PaperStyle {
   let paper: String
   let rule: String
@@ -329,10 +329,6 @@ struct PaperBack: View {
             }
           }
           .opacity(style.dark ? 0.24 : 0.26)
-          HandRule(profile: nil, seed: "margin").stroke(Color(hex: style.pen).opacity(0.2), style: StrokeStyle(lineWidth: 1.2, lineCap: .round))
-            .frame(width: h, height: 4)
-            .rotationEffect(.degrees(90))
-            .offset(x: 8 - h / 2, y: h / 2 - 2)
           if style.grain, let g = grainImage {
             Image(uiImage: g).resizable(resizingMode: .tile).opacity(style.dark ? 0.35 : 0.75)
           }
