@@ -191,7 +191,7 @@ export class NoteRouter {
    * Si ricorda la lettura sbagliata → titolo giusto, così le prossime letture (e "ritrascrivi da capo") lo usano.
    */
   private learnTitle(ref: { title?: string; path: string }, file: TFile): boolean {
-    if (!ref.title || this.isDaily(file)) return false;
+    if (!ref.title || this.isDaily(file) || this.renamingNotebook) return false;
     const name = file.basename.replace(/^\d{4}-\d{2}-\d{2}\s+/, "").replace(/\s+\d+$/, "").trim();
     const low = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
     if (!low(name) || low(name) === low(ref.title) || low(name) === low(sanitizeName(ref.title))) return false;
@@ -221,7 +221,15 @@ export class NoteRouter {
     return s.notebooks[nb].path;
   }
 
+  /** Il nome del quaderno: quello che gli hai dato, o "Quaderno 746". */
+  notebookLabel(key: PageKey): string {
+    const nb = `${key.section}_${key.owner}_${key.note}`;
+    return this.settings().notebookNames?.[nb]?.trim() || `Quaderno ${key.note}`;
+  }
+
   notebookName(nb: string, start: string): string {
+    const given = this.settings().notebookNames?.[nb]?.trim();
+    if (given && sanitizeName(given)) return sanitizeName(given);
     const pattern = this.settings().notebookFolder || "Taccuino {{inizio}}";
     const d = moment(start, "YYYY-MM-DD");
     const name = pattern
@@ -244,6 +252,73 @@ export class NoteRouter {
       await this.app.fileManager.renameFile(folder, target); // il rename aggiorna info.path
     } else if (!folder) info.path = target;
     await this.save();
+  }
+
+  private renamingNotebook = false;
+
+  /**
+   * I nomi dei quaderni cambiati (anche dall'app sul telefono): la cartella del quaderno e le note col titolo di base
+   * ("Quaderno 746 - pagina 22") prendono il nome nuovo ("Lavoro - pagina 22"). Si rinominano con Obsidian, quindi i
+   * collegamenti delle altre note si aggiornano. Le note con un titolo scritto a mano restano come sono.
+   */
+  async applyNotebookNames(): Promise<number> {
+    const s = this.settings();
+    const want = s.notebookNames ?? {};
+    const done = (s.notebookNamesApplied = s.notebookNamesApplied ?? {});
+    let renamed = 0;
+    let changed = false;
+    for (const nb of new Set([...Object.keys(want), ...Object.keys(done)])) {
+      const now = want[nb]?.trim() ?? "";
+      const before = done[nb]?.trim() ?? "";
+      if (now === before) continue;
+      changed = true;
+      const [section, owner, note] = nb.split("_").map(Number);
+      const label = (name: string) => name || `Quaderno ${note}`;
+      this.renamingNotebook = true;
+      try {
+        // la cartella del quaderno
+        const info = s.notebooks?.[nb];
+        if (info) {
+          const parent = info.path.split("/").slice(0, -1).join("/");
+          const target = normalizePath(`${parent ? parent + "/" : ""}${this.notebookName(nb, info.start)}`);
+          const folder = this.app.vault.getAbstractFileByPath(info.path);
+          if (folder instanceof TFolder && target !== info.path && !this.app.vault.getAbstractFileByPath(target)) {
+            const old = folder.path;
+            await this.app.fileManager.renameFile(folder, target);
+            this.onFolderRename(folder, old);
+            renamed++;
+          } else if (!folder) info.path = target;
+        }
+        // le note col titolo di base
+        const titleOf = (page: number, name: string) =>
+          sanitizeName(
+            this.fill(s.defaultTitle, { ...this.vars({ section, owner, note, page }, { created: Date.now() }, ""), taccuino: label(name), quaderno: String(note) }, Date.now())
+          );
+        for (const [id, ref] of Object.entries(s.pageNotes)) {
+          const [ps, po, pn, pp] = id.split("~")[0].split("_").map(Number);
+          if (ps !== section || po !== owner || pn !== note) continue;
+          const f = this.app.vault.getAbstractFileByPath(ref.path);
+          if (!(f instanceof TFile) || this.isDaily(f)) continue;
+          const oldTitle = titleOf(pp, before);
+          const m = new RegExp(`^${oldTitle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}( \\d+)?$`).exec(f.basename);
+          if (!m) continue;
+          const dir = f.parent?.path && f.parent.path !== "/" ? f.parent.path + "/" : "";
+          const target = normalizePath(`${dir}${titleOf(pp, now)}${m[1] ?? ""}.${f.extension}`);
+          if (target === f.path || this.app.vault.getAbstractFileByPath(target)) continue;
+          const old = f.path;
+          await this.app.fileManager.renameFile(f, target);
+          for (const r of Object.values(s.pageNotes)) if (r.path === old) r.path = target;
+          renamed++;
+        }
+      } finally {
+        this.renamingNotebook = false;
+      }
+      if (now) done[nb] = now;
+      else delete done[nb];
+      this.log(now ? `Quaderno ${note}: ora si chiama «${now}» (cartella e note rinominate).` : `Quaderno ${note}: tornato al nome di base.`);
+    }
+    if (changed) await this.save();
+    return renamed;
   }
 
   /** Cartella rinominata o spostata: quaderni e note seguono. */
@@ -895,6 +970,8 @@ export class NoteRouter {
       titolo: (info.title || info.firstLine || `Pagina ${key.page}`).slice(0, 80),
       tag,
       quaderno: String(key.note),
+      // il nome dato al quaderno, o "Quaderno 746"
+      taccuino: this.notebookLabel(key),
       pagina: String(key.page),
       id: pageId(key),
       iso: new Date(info.created).toISOString(),

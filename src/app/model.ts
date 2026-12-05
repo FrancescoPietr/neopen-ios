@@ -6,13 +6,13 @@ import { fromBase64, toBase64 } from "../core/bytes";
 import { PenSession, SessionError, SessionNote } from "../core/session";
 import { RelayClient } from "../core/relay";
 import { BackgroundRelayClient } from "./backgroundRelay";
-import { PageNotes } from "./pageNotes";
+import { PageNotes, notebooks } from "./pageNotes";
 import { alerts } from "./alerts";
 import { PhoneEvents } from "./phoneEvents";
 import { agenda } from "./agenda";
 import { startOutputs } from "./outputs";
 import { PageStore } from "../core/store";
-import { keyLabel } from "../core/models";
+import { keyLabel, setNotebookNames } from "../core/models";
 import { Uploader } from "../core/uploader";
 import { checkClaudeTests, startClaudeTest } from "./bgtest";
 import { DevicePageFiles, LogFile, readJson, writeJson } from "./files";
@@ -43,6 +43,8 @@ export interface Settings {
   /** Le impostazioni della penna l'ultima volta che si è collegata (per vederle anche a penna spenta). */
   /** MAC della tua penna (dalla prima connessione): un'altra penna Neo vicina non viene collegata al suo posto. */
   penMac?: string;
+  /** Copia dei nomi dei quaderni (quelli veri stanno nel vault, nelle impostazioni del plugin). */
+  notebookNames?: Record<string, string>;
   penInfo?: { autoPowerOn: boolean; offlineData: boolean; capPowerOff?: boolean; battery: number; autoShutdown: number; at: number };
 }
 
@@ -133,6 +135,8 @@ class AppModel {
       return () => NeoPenBle.endBackgroundTask(id);
     };
     this.configureUploader();
+    setNotebookNames(this.settings.notebookNames ?? {});
+    setTimeout(() => this.refreshNotebookNames(), 1500);
     this.store.subscribe(() => this.emit());
     // widgets, alerts, Live Activities (also when iOS wakes the app for the pen)
     startOutputs();
@@ -189,6 +193,27 @@ class AppModel {
   // ---------------------------------------------------------------- pen
 
   /** Dalle impostazioni, solo a mano e con la penna collegata: alla connessione l'app non scrive niente nella penna. */
+  /** I nomi dei quaderni dal vault (cambiano anche da Obsidian). */
+  refreshNotebookNames(): void {
+    const names = notebooks.names();
+    if (!names) return;
+    if (JSON.stringify(names) !== JSON.stringify(this.settings.notebookNames ?? {})) this.update({ notebookNames: names });
+    setNotebookNames(names);
+    this.emit();
+  }
+
+  /** Rinomina un quaderno: nel vault (note e cartella seguono) e qui. */
+  async renameNotebook(nb: string, name: string): Promise<string> {
+    if (!this.vaultName()) return "Scegli prima la cartella del vault (Impostazioni): il nome si salva lì, insieme alle note.";
+    try {
+      const n = await notebooks.rename(nb, name, (m) => this.write(m));
+      this.refreshNotebookNames();
+      return n ? `Fatto: ${n} tra note e cartelle rinominate.` : "Fatto.";
+    } catch (e) {
+      return `Non riesco: ${e instanceof Error ? e.message : String(e)}`;
+    }
+  }
+
   /** Quando la penna si è spenta col tappo l'ultima volta (per accorgersi se si riaccende da sola). */
   private capOffAt = 0;
 

@@ -47,6 +47,10 @@ export interface NeoPenSettings {
   notebookFolder: string;
   /** Quaderni conosciuti: id "sezione_proprietario_quaderno" → data di inizio (YYYY-MM-DD) e cartella. */
   notebooks: Record<string, { start: string; path: string }>;
+  /** Nomi dati ai quaderni ("3_27_746" → "Lavoro"): titoli delle note, cartella, etichette nell'app. */
+  notebookNames?: Record<string, string>;
+  /** I nomi che il vault rispecchia già (cartelle e note rinominate): la differenza si applica (vedi NoteRouter). */
+  notebookNamesApplied?: Record<string, string>;
   /** In Esplora file si vede solo la cartella note (le altre si mostrano col comando). */
   explorerOnlyNotes: boolean;
   /** Cartelle in cima al vault che si nascondono (le altre, create da te, restano visibili). */
@@ -166,7 +170,7 @@ export const DEFAULT_SETTINGS: NeoPenSettings = {
   spendMonth: "",
   spendTotal: 0,
   rules: DEFAULT_RULES,
-  defaultTitle: "Quaderno {{quaderno}} - pagina {{pagina}}",
+  defaultTitle: "{{taccuino}} - pagina {{pagina}}",
   autoTemplates: true,
   showMarkers: false,
   calendarEnabled: false,
@@ -190,6 +194,8 @@ export const DEFAULT_SETTINGS: NeoPenSettings = {
   titleFixes: {},
   notebookFolder: "Taccuino {{inizio}}",
   notebooks: {},
+  notebookNames: {},
+  notebookNamesApplied: {},
   explorerOnlyNotes: true,
   hiddenFolders: ["Audio", "Daily", "NeoPen", "Templates"],
   excludeOthers: true,
@@ -592,7 +598,7 @@ export class NeoPenSettingTab extends PluginSettingTab {
         "Il #tag scritto da solo sulla prima riga della pagina decide dove va la pagina. Gli altri #tag scritti ovunque vengono aggiunti ai tag della nota. " +
         "Il titolo della nota è la riga SOTTOLINEATA in cima alla pagina (sotto il tag): se non c'è, si usa la prima riga. " +
         "Una freccia verso un numero (→ 7) fa continuare la nota sulla pagina 7. " +
-        "Nei titoli e nei template puoi usare {{titolo}} (o {{title}}), {{date}}, {{date:DD/MM/YYYY}}, {{time}}, {{tag}}, {{quaderno}}, {{pagina}}; nei template anche {{disegno}} e {{testo}}.",
+        "Nei titoli e nei template puoi usare {{titolo}} (o {{title}}), {{date}}, {{date:DD/MM/YYYY}}, {{time}}, {{tag}}, {{taccuino}} (il nome del quaderno), {{quaderno}} (il suo numero), {{pagina}}; nei template anche {{disegno}} e {{testo}}.",
     });
 
     new Setting(containerEl)
@@ -760,9 +766,31 @@ export class NeoPenSettingTab extends PluginSettingTab {
         })
       );
 
+    // i nomi dei quaderni: tutti quelli che hanno pagine (anche senza cartella)
+    const nbs = new Set<string>([...Object.keys(s.notebooks ?? {}), ...Object.keys(s.notebookNames ?? {})]);
+    for (const id of Object.keys(s.pageNotes)) nbs.add(id.split("~")[0].split("_").slice(0, 3).join("_"));
+    for (const nb of [...nbs].filter((x) => /^\d+_\d+_\d+$/.test(x)).sort((a, b) => Number(b.split("_")[2]) - Number(a.split("_")[2]))) {
+      new Setting(containerEl)
+        .setName(`Quaderno ${nb.split("_").pop()}: nome`)
+        .setDesc("Il nome del taccuino: lo usano le note («Lavoro - pagina 3»), la sua cartella e l'app. Cartella e note già fatte si rinominano, con i collegamenti aggiornati. Vuoto = «Quaderno N».")
+        .addText((t) => {
+          t.setPlaceholder(`Quaderno ${nb.split("_").pop()}`).setValue(s.notebookNames?.[nb] ?? "");
+          t.inputEl.addEventListener("change", async () => {
+            const v = t.getValue().replace(/[\\/:*?"<>|#^[\]]/g, " ").replace(/\s+/g, " ").trim().slice(0, 60);
+            s.notebookNames = s.notebookNames ?? {};
+            if (v) s.notebookNames[nb] = v;
+            else delete s.notebookNames[nb];
+            await save();
+            const n = await this.plugin.router.applyNotebookNames();
+            new Notice(v ? `Quaderno ${nb.split("_").pop()} → «${v}»${n ? ` (${n} rinominati)` : ""}` : `Quaderno ${nb.split("_").pop()}: nome di base`);
+            this.display();
+          });
+        });
+    }
+
     for (const [nb, info] of Object.entries(s.notebooks ?? {})) {
       new Setting(containerEl)
-        .setName(`Quaderno ${nb.split("_").pop()}: iniziato il`)
+        .setName(`${s.notebookNames?.[nb] || `Quaderno ${nb.split("_").pop()}`}: iniziato il`)
         .setDesc(`Cartella "${info.path}". Cambiando la data, la cartella si rinomina.`)
         .addText((t) => {
           t.inputEl.type = "date";

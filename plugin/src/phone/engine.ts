@@ -81,6 +81,8 @@ export function readSettings(io: VaultIO): NeoPenSettings | null {
     return null;
   }
   const s = Object.assign(JSON.parse(JSON.stringify(DEFAULT_SETTINGS)) as NeoPenSettings, data);
+  // v0.35: il titolo di base col nome del quaderno (come il plugin quando si aggiorna)
+  if (s.defaultTitle === "Quaderno {{quaderno}} - pagina {{pagina}}") s.defaultTitle = DEFAULT_SETTINGS.defaultTitle;
   // v0.22: calendario e attività li fa l'app (come fa il plugin quando si aggiorna)
   if ((data.settingsVersion ?? 1) < 13) {
     s.calendarEnabled = false;
@@ -200,6 +202,8 @@ export async function transcribePages(opts: PhoneEngineOptions, pages: PhonePage
     transcriber.setMaxForce(settings.penMaxForce);
   }
 
+  // un quaderno rinominato (dall'app o da Obsidian): cartella e note seguono, prima di scriverne di nuove
+  await router.applyNotebookNames();
   // come quando le pagine arrivano dall'iPhone (pullRelay): la pagina intera, poi si trascrive quello che manca
   for (const p of todo) await store.setFromPen(p.key, p.strokes.length, p.strokes, undefined, "relay");
   transcriber.onOfflineDone();
@@ -306,4 +310,36 @@ export function addHandwritingSample(io: VaultIO, page: PhonePage): boolean {
   io.writeBinary(path, buf);
   patchSettings(io, { handwritingRefs: [...(s.handwritingRefs ?? []).filter((x) => x !== id), id] });
   return true;
+}
+
+// ---------------------------------------------------------------- nomi dei quaderni (dall'app)
+
+/** I nomi dati ai quaderni ("3_27_746" → "Lavoro"). */
+export function notebookNames(io: VaultIO): Record<string, string> {
+  return readSettings(io)?.notebookNames ?? {};
+}
+
+/**
+ * Dà un nome a un quaderno (vuoto = torna "Quaderno 746") e rinomina subito cartella e note già fatte, aggiornando i
+ * collegamenti (come Obsidian). Se Obsidian è aperto lo fa anche lui: chi arriva secondo non trova più niente da fare.
+ */
+export async function setNotebookName(opts: { io: VaultIO; log: (m: string) => void; vaultName?: string }, nb: string, name: string): Promise<number> {
+  install();
+  const { io, log } = opts;
+  const clean = name.replace(/[\\/:*?"<>|#^[\]]/g, " ").replace(/\s+/g, " ").trim().slice(0, 60);
+  const names = { ...(readSettings(io)?.notebookNames ?? {}) };
+  if (clean) names[nb] = clean;
+  else delete names[nb];
+  patchSettings(io, { notebookNames: names });
+  const settings = readSettings(io)!;
+  const app = new App(io, opts.vaultName || "Vault");
+  let base = clone(settings) as unknown as Record<string, unknown>;
+  const save = async () => {
+    const disk = readSettings(io);
+    if (disk) applyInPlace(settings as never, mergeSettings(base, settings as never, disk as never));
+    io.write(SETTINGS_PATH, JSON.stringify(settings, null, 2));
+    base = clone(settings) as unknown as Record<string, unknown>;
+  };
+  const router = new NoteRouter(app as never, () => settings, save, () => "", log, () => undefined);
+  return router.applyNotebookNames();
 }

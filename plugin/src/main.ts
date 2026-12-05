@@ -245,6 +245,7 @@ export default class NeoPenPlugin extends Plugin {
         this.log("Calendario e attività dei task scritti a penna ora li fa l'app NeoTransfer sul telefono: il plugin non li manda più a Google Calendar / Todoist (si riattiva in Impostazioni → Neo Pen).");
         new Notice("Neo Pen: calendario e attività ora li fa l'app sul telefono.", 8000);
       }
+      void this.router.applyNotebookNames();
       void this.router.repairDailyNames().then(() => this.router.repairPages());
       if (this.needsDrawingTidy) void this.tidyAllDrawings();
       void this.router.syncTitlesFromNames().then(async () => {
@@ -751,6 +752,8 @@ export default class NeoPenPlugin extends Plugin {
     });
     await this.saving;
     this.applyVisibility();
+    // un quaderno rinominato dall'app: cartella e note seguono
+    void this.router.applyNotebookNames();
   }
 
   private lastRelayPull = Date.now();
@@ -1213,6 +1216,8 @@ export default class NeoPenPlugin extends Plugin {
       this.settings.settingsVersion = Math.max(13, this.settings.settingsVersion);
       if (!Platform.isMobile && version >= 12) await this.saveSettings();
     }
+    // v0.35: il titolo di base usa il nome del quaderno ({{taccuino}}: "Lavoro", o "Quaderno 746" se non ha un nome)
+    if (this.settings.defaultTitle === "Quaderno {{quaderno}} - pagina {{pagina}}") this.settings.defaultTitle = DEFAULT_SETTINGS.defaultTitle;
     // v0.15: le scritte sopra i disegni diventano righe accanto (come il testo di fianco)
     if (version < 12) {
       this.needsDrawingBlocks = true;

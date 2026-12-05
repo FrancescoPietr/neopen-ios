@@ -324,3 +324,37 @@ test("a retraced line is recognised (new ink on top of the old one), new writing
   assert.ok(retracedShare([line(20, 0.05)], [line(20)], 2) > 0.9);
   assert.ok(retracedShare([line(20, 15)], [line(20)], 2) < 0.1);
 });
+
+test("rename a notebook from the app: folder, base-title notes and links follow; handwritten titles stay", async () => {
+  const { setNotebookName, notebookNames } = await import("../plugin/src/phone/engine");
+  const { io } = vault();
+  const data = JSON.parse(io.read(".obsidian/plugins/neo-pen/data.json")!);
+  data.notebooks = { "3_27_746": { start: "2026-10-17", path: "Me/Taccuino 17-10-2026" } };
+  data.defaultTitle = "Quaderno {{quaderno}} - pagina {{pagina}}"; // salvato da una versione vecchia
+  data.pageNotes = {
+    "3_27_746_22": { path: "Me/Taccuino 17-10-2026/Quaderno 746 - pagina 22.md", drawing: false, auto: true },
+    "3_27_746_17": { path: "Me/Taccuino 17-10-2026/Cortometraggio.md", drawing: false, title: "Cortometraggio" },
+    "3_27_745_2": { path: "Me/Quaderno 745 - pagina 2.md", drawing: false, auto: true },
+  };
+  io.write(".obsidian/plugins/neo-pen/data.json", JSON.stringify(data));
+  io.write("Me/Taccuino 17-10-2026/Quaderno 746 - pagina 22.md", "testo\n");
+  io.write("Me/Taccuino 17-10-2026/Cortometraggio.md", "idea\n");
+  io.write("Me/Quaderno 745 - pagina 2.md", "altro\n");
+  io.write("Daily/2026-11-14.md", "### Attività\n- [ ] vedi [[Quaderno 746 - pagina 22]]\n");
+  const logs: string[] = [];
+  const n = await setNotebookName({ io, log: (m) => logs.push(m) }, "3_27_746", "Lavoro");
+  assert.ok(n >= 2, logs.join("\n"));
+  assert.ok(io.stat("Me/Lavoro/Lavoro - pagina 22.md"), "note renamed inside the renamed folder");
+  assert.ok(io.stat("Me/Lavoro/Cortometraggio.md"), "handwritten title kept");
+  assert.ok(io.stat("Me/Quaderno 745 - pagina 2.md"), "other notebook untouched");
+  assert.ok(io.read("Daily/2026-11-14.md")!.includes("[[Lavoro - pagina 22]]"), io.read("Daily/2026-11-14.md")!);
+  const after = JSON.parse(io.read(".obsidian/plugins/neo-pen/data.json")!);
+  assert.equal(after.pageNotes["3_27_746_22"].path, "Me/Lavoro/Lavoro - pagina 22.md");
+  assert.equal(after.notebooks["3_27_746"].path, "Me/Lavoro");
+  assert.deepEqual(after.notebookNamesApplied, { "3_27_746": "Lavoro" });
+  assert.deepEqual(notebookNames(io), { "3_27_746": "Lavoro" });
+  // back to the base name
+  await setNotebookName({ io, log: () => {} }, "3_27_746", "");
+  assert.ok(io.stat("Me/Taccuino 17-10-2026/Quaderno 746 - pagina 22.md"));
+  assert.ok(io.read("Daily/2026-11-14.md")!.includes("[[Quaderno 746 - pagina 22]]"));
+});

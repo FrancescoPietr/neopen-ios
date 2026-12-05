@@ -8,7 +8,7 @@ import { T, themed } from "./theme/theme";
 import { agenda } from "../app/agenda";
 import { model, Snapshot } from "../app/model";
 import { handwriting, HandwritingInfo } from "../app/pageNotes";
-import { pageId } from "../core/models";
+import { notebookId, notebookLabel, pageId } from "../core/models";
 
 export const useModel = (): Snapshot => useSyncExternalStore(model.subscribe, model.getSnapshot);
 
@@ -196,6 +196,8 @@ export function HomeScreen({ go }: { go: (screen: "settings" | "log" | "look" | 
         <Button label={m.uploading ? "Invio in corso…" : "Invia ora"} onPress={model.sendNow} disabled={m.uploading || !m.configured} />
       </Section>
 
+      <Notebooks />
+
       <Section>
         <IconButton icon="bell" label="Avvisi e schermata di blocco" onPress={() => go("alerts")} />
         <IconButton icon="palette" label="Aspetto" onPress={() => go("look")} />
@@ -203,6 +205,58 @@ export function HomeScreen({ go }: { go: (screen: "settings" | "log" | "look" | 
         <IconButton icon="log" label="Registro" onPress={() => go("log")} />
       </Section>
     </ScrollView>
+  );
+}
+
+/** I taccuini che hai usato (dalle pagine sul telefono), ognuno col suo nome: toccandolo lo rinomini. */
+function Notebooks() {
+  const m = useModel();
+  const [msg, setMsg] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const list = useMemo(() => {
+    const by = new Map<string, { key: { section: number; owner: number; note: number }; pages: number; last: number }>();
+    for (const r of model.store.pages.values()) {
+      const id = notebookId(r.key);
+      const e = by.get(id) ?? { key: { section: r.key.section, owner: r.key.owner, note: r.key.note }, pages: 0, last: 0 };
+      e.pages++;
+      e.last = Math.max(e.last, r.updated);
+      by.set(id, e);
+    }
+    return [...by.entries()].sort((a, b) => b[1].last - a[1].last);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [m.pagesCount, m.settings.notebookNames]);
+  if (!list.length) return null;
+  const rename = (id: string, label: string, current: string) =>
+    Alert.prompt(
+      "Nome del taccuino",
+      `Lo usano le note («${label} - pagina 3» diventa «Nome - pagina 3»), la sua cartella in Obsidian e l'app. Le note già fatte si rinominano, con i collegamenti aggiornati. Vuoto = nome di base.`,
+      [
+        { text: "Annulla", style: "cancel" },
+        {
+          text: "Salva",
+          onPress: async (v?: string) => {
+            setBusy(true);
+            setMsg(await model.renameNotebook(id, v ?? ""));
+            setBusy(false);
+          },
+        },
+      ],
+      "plain-text",
+      current
+    );
+  return (
+    <Section title="Taccuini" footer="Tocca un taccuino per dargli un nome: è più facile ritrovare le sue note in Obsidian.">
+      {list.map(([id, e]) => {
+        const label = notebookLabel(e.key);
+        const named = label !== `Quaderno ${e.key.note}`;
+        return (
+          <Pressable key={id} onPress={() => rename(id, label, named ? label : "")} disabled={busy} style={({ pressed }) => pressed && { backgroundColor: C.line }}>
+            <Row label={label} value={`${named ? `n. ${e.key.note} · ` : ""}${e.pages} ${e.pages === 1 ? "pagina" : "pagine"}`} />
+          </Pressable>
+        );
+      })}
+      {busy ? <Text style={s.note}>Rinomino le note…</Text> : msg ? <Text style={s.note}>{msg}</Text> : null}
+    </Section>
   );
 }
 
@@ -295,8 +349,8 @@ function PenOptions() {
 // ---------------------------------------------------------------- la tua calligrafia
 
 const sampleLabel = (id: string) => {
-  const p = id.split("_");
-  return p.length >= 4 ? `Quaderno ${p[2]} · pag. ${p[3]}` : id;
+  const p = id.split("_").map(Number);
+  return p.length >= 4 ? `${notebookLabel({ section: p[0], owner: p[1], note: p[2] })} · pag. ${p[3]}` : id;
 };
 
 /** Le pagine #alfabeto (campioni della tua scrittura che Claude guarda a ogni trascrizione): come in Obsidian. */

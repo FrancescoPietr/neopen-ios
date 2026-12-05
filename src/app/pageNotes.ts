@@ -69,6 +69,27 @@ interface HandwritingEngine {
   addHandwritingSample(io: VaultIO, page: EnginePage): boolean;
 }
 
+interface NotebookEngine {
+  notebookNames(io: VaultIO): Record<string, string>;
+  setNotebookName(opts: { io: VaultIO; log: (m: string) => void; vaultName?: string }, nb: string, name: string): Promise<number>;
+}
+
+/** I nomi dei quaderni: nelle impostazioni del plugin nel vault (li usano note, cartelle e app). */
+export const notebooks = {
+  names(): Record<string, string> | null {
+    if (!NeoPenBle.vaultFolderName()) return null;
+    try {
+      return (engine as unknown as NotebookEngine).notebookNames(new NativeVaultIO());
+    } catch {
+      return null;
+    }
+  },
+  /** Dà il nome e rinomina subito cartella e note già fatte (collegamenti aggiornati). Quante ne ha rinominate. */
+  async rename(nb: string, name: string, log: (m: string) => void): Promise<number> {
+    return (engine as unknown as NotebookEngine).setNotebookName({ io: new NativeVaultIO(), log, vaultName: NeoPenBle.vaultFolderName() ?? undefined }, nb, name);
+  },
+};
+
 /** I campioni della calligrafia, letti e cambiati nel vault come fa il plugin (le stesse impostazioni di Obsidian). */
 export const handwriting = {
   info(): HandwritingInfo | null {

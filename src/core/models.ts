@@ -22,7 +22,20 @@ export const isValidKey = (k: PageKey): boolean => k.section >= 0 && k.owner >= 
 export const sameKey = (a: PageKey, b: PageKey): boolean =>
   a.section === b.section && a.owner === b.owner && a.note === b.note && a.page === b.page;
 
-export const keyLabel = (k: PageKey): string => `${k.note}/${k.page}`;
+/** I nomi dati ai quaderni ("3_27_746" → "Lavoro"), dalle impostazioni del plugin nel vault. */
+const notebookNameMap: Record<string, string> = {};
+export function setNotebookNames(names: Record<string, string>): void {
+  for (const k of Object.keys(notebookNameMap)) delete notebookNameMap[k];
+  Object.assign(notebookNameMap, names);
+}
+export const notebookId = (k: Pick<PageKey, "section" | "owner" | "note">): string => `${k.section}_${k.owner}_${k.note}`;
+/** Il nome del quaderno: quello che gli hai dato, o "Quaderno 746". */
+export const notebookLabel = (k: Pick<PageKey, "section" | "owner" | "note">): string => notebookNameMap[notebookId(k)]?.trim() || `Quaderno ${k.note}`;
+
+export const keyLabel = (k: PageKey): string => {
+  const name = notebookNameMap[notebookId(k)]?.trim();
+  return name ? `${name}/${k.page}` : `${k.note}/${k.page}`;
+};
 
 /** A stroke, same format as the plugin: `pts` = [x, y, force, x, y, force, ...] in Ncode units. */
 export interface Stroke {
