@@ -14,7 +14,7 @@ struct NeoLiveActivity: Widget {
       // mescola col vetro e con lo sfondo (il crema diventava giallo)
       LockView(state: context.state, stale: context.isStale)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(hex: context.state.paper))
+        .background(PaperBack(style: LiveTheme(state: context.state).paperStyle))
         .activityBackgroundTint(Color(hex: context.state.paper))
         .activitySystemActionForegroundColor(Color(hex: context.state.ink))
     } dynamicIsland: { context in
@@ -107,6 +107,36 @@ struct LiveTheme {
   var ink: Color { Color(hex: state.ink) }
   var soft: Color { Color(hex: state.soft) }
   var accent: Color { Color(hex: state.accent) }
+  var sketch: Bool { state.sketch ?? false }
+  var pen: Color { Color(hex: state.pen ?? state.soft) }
+  var paperStyle: PaperStyle {
+    PaperStyle(paper: state.paper, rule: state.rule ?? state.paper, pattern: state.pattern ?? "liscio", sketch: sketch, dark: state.dark ?? false, pen: state.pen ?? state.soft, bg1: state.bg1, bg3: state.bg3, grain: false)
+  }
+}
+
+/// The title of the card underlined like the titles of the app (twice with the pen in the sketchbook style).
+struct LiveTitle: View {
+  let text: String
+  let theme: LiveTheme
+  var body: some View {
+    Text(text)
+      .font(theme.font(18, bold: true))
+      .foregroundStyle(theme.ink)
+      .overlay(alignment: .bottomLeading) {
+        GeometryReader { g in
+          let c = theme.sketch ? theme.pen : theme.accent
+          ZStack(alignment: .topLeading) {
+            HandRule(profile: nil, seed: "lt1").stroke(c, style: StrokeStyle(lineWidth: 1.3, lineCap: .round)).frame(width: g.size.width + 6, height: 3)
+            if theme.sketch {
+              HandRule(profile: nil, seed: "lt2").stroke(c.opacity(0.8), style: StrokeStyle(lineWidth: 0.9, lineCap: .round))
+                .frame(width: g.size.width, height: 3)
+                .offset(x: 6, y: 2.5)
+            }
+          }
+          .offset(y: g.size.height - 2)
+        }
+      }
+  }
 }
 
 /// One appointment: how long until it starts, then how long it still lasts.
@@ -180,6 +210,10 @@ struct TaskRow: View {
         // il cerchio col colore della priorità (rosso, arancio, blu), come nell'app; senza priorità quello normale
         let ring = item.color.map { Color(hex: $0) } ?? theme.soft
         WobblyCircle(seed: item.title).stroke(item.done ? ring.opacity(0.5) : ring, lineWidth: item.color == nil ? 1.4 : 1.9)
+        // sketchbook: the pen goes round twice, the circle stays empty (filled it looked done)
+        if theme.sketch && !item.done {
+          WobblyCircle(seed: item.title + "2").stroke(ring.opacity(0.7), lineWidth: 0.9).padding(size * 0.1)
+        }
         if item.done {
           StrokesShape(strokes: [[CGPoint(x: 16, y: 54), CGPoint(x: 40, y: 78), CGPoint(x: 86, y: 20)]], fit: false)
             .stroke(theme.ink, style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
@@ -223,7 +257,7 @@ struct LockView: View {
       let hidden = small.count - smallN + state.more
       VStack(alignment: .leading, spacing: 3) {
         HStack {
-          Text(state.title).font(theme.font(18, bold: true)).foregroundStyle(theme.ink)
+          LiveTitle(text: state.title, theme: theme)
           Spacer()
           Text(state.subtitle).font(theme.font(14)).foregroundStyle(theme.accent)
         }
@@ -237,7 +271,7 @@ struct LockView: View {
           }
         }
         if evN > 0 && !tasks.isEmpty {
-          HandRule(profile: nil, seed: "live").stroke(theme.soft.opacity(0.35), style: StrokeStyle(lineWidth: 1, lineCap: .round)).frame(height: 3)
+          HandRule(profile: nil, seed: "live").stroke(theme.sketch ? theme.pen.opacity(0.5) : theme.soft.opacity(0.35), style: StrokeStyle(lineWidth: 1, lineCap: .round)).frame(height: 3)
         }
         ForEach(big, id: \.self) { TaskRow(item: $0, theme: theme, size: 15) }
         if smallN > 0 {
@@ -280,7 +314,7 @@ struct LockView: View {
     } else {
       VStack(alignment: .leading, spacing: 5) {
         HStack {
-          Text(state.title).font(theme.font(18, bold: true)).foregroundStyle(theme.ink)
+          LiveTitle(text: state.title, theme: theme)
           Spacer()
           Text(state.subtitle).font(theme.font(14)).foregroundStyle(theme.accent)
         }

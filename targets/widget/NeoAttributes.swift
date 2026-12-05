@@ -36,6 +36,15 @@ public struct NeoAttributes: ActivityAttributes {
     public var soft: String
     public var accent: String
     public var hand: Bool
+    /// The sketchbook style of the app (missing from older versions: the plain look).
+    public var sketch: Bool?
+    public var dark: Bool?
+    public var pattern: String?
+    public var rule: String?
+    public var pen: String?
+    public var highlight: String?
+    public var bg1: String?
+    public var bg3: String?
   }
 
   public var kind: String

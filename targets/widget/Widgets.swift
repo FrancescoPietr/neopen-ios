@@ -189,10 +189,10 @@ struct MiniMonth: View {
             let inMonth = cal.component(.month, from: d) == month
             Link(destination: URL(string: "neotransfer://giorno/\(key)")!) {
               ZStack {
-                if key == today { TodayRing(theme: theme).frame(width: big ? 21 : 17, height: big ? 21 : 17) }
+                if key == today { TodayMark(theme: theme).frame(width: big ? 21 : 17, height: big ? 19 : 16) }
                 Text("\(d.dayNumber)")
                   .font(theme.font(big ? 12 : 11, bold: key == today))
-                  .foregroundStyle(key == today ? theme.accent : inMonth ? theme.ink : theme.faint)
+                  .foregroundStyle(key == today ? (theme.sketch ? theme.onHighlight : theme.accent) : inMonth ? theme.ink : theme.faint)
               }
               .frame(maxWidth: .infinity, maxHeight: .infinity)
               .overlay(alignment: .bottom) {
@@ -203,7 +203,7 @@ struct MiniMonth: View {
         }
         .frame(maxHeight: .infinity)
         .background {
-          if days.contains(where: { ymd($0) == today }) {
+          if days.contains(where: { ymd($0) == today }) && !theme.sketch {
             RoundedRectangle(cornerRadius: 6).fill(theme.line.opacity(0.35))
           }
         }
@@ -232,7 +232,7 @@ struct Rule: View {
   let theme: Theme
   var seed = "r"
   var body: some View {
-    HandRule(profile: theme.look.profile, seed: seed).stroke(theme.line, style: StrokeStyle(lineWidth: 1, lineCap: .round)).frame(height: 4)
+    HandRule(profile: theme.look.profile, seed: seed).stroke(theme.sketch ? theme.pen.opacity(0.55) : theme.line, style: StrokeStyle(lineWidth: 1, lineCap: .round)).frame(height: 4)
   }
 }
 
@@ -243,7 +243,7 @@ struct TaskLine: View {
   var body: some View {
     HStack(spacing: 7) {
       Button(intent: ToggleTaskIntent(key: task.key)) {
-        HandCheck(theme: theme, done: task.done, color: task.priority < 4 ? priorityColor(task.priority) : theme.soft, size: size + 2, seed: task.key)
+        HandCheck(theme: theme, done: task.done, color: theme.prio(task.priority), size: size + 2, seed: task.key)
       }
       .buttonStyle(.plain)
       Text(task.title)
@@ -256,15 +256,6 @@ struct TaskLine: View {
         Text(t).font(theme.font(size - 3)).foregroundStyle(theme.soft)
       }
     }
-  }
-}
-
-func priorityColor(_ p: Int) -> Color {
-  switch p {
-  case 1: return Color(hex: "#D1453B")
-  case 2: return Color(hex: "#EB8909")
-  case 3: return Color(hex: "#246FE0")
-  default: return Color(hex: "#8E8E93")
   }
 }
 
@@ -307,7 +298,7 @@ struct Empty: View {
 /// The paper behind every widget.
 extension View {
   func paper(_ theme: Theme) -> some View {
-    containerBackground(for: .widget) { theme.paper }
+    containerBackground(for: .widget) { PaperBack(style: theme.paperStyle) }
   }
 }
 
@@ -394,7 +385,7 @@ struct MonthGrid: View {
     let today = ymd(now)
     VStack(alignment: .leading, spacing: 2) {
       HStack {
-        Text(monthsLong[now.monthIndex].capitalized).font(theme.font(17, bold: true)).foregroundStyle(theme.ink)
+        TitleText(theme: theme, text: monthsLong[now.monthIndex].capitalized, size: 17).padding(.bottom, 3)
         Spacer()
       }
       HStack(spacing: 0) {
@@ -411,8 +402,8 @@ struct MonthGrid: View {
             Link(destination: URL(string: "neotransfer://giorno/\(key)")!) {
               VStack(spacing: 0) {
                 ZStack {
-                  if key == today { TodayRing(theme: theme).frame(width: 22, height: 22) }
-                  Text("\(n)").font(theme.font(12)).foregroundStyle(key == today ? theme.accent : theme.ink)
+                  if key == today { TodayMark(theme: theme).frame(width: 22, height: 20) }
+                  Text("\(n)").font(theme.font(12, bold: key == today)).foregroundStyle(key == today ? (theme.sketch ? theme.onHighlight : theme.accent) : theme.ink)
                 }
                 .frame(height: 22)
                 if data.busy(key) { InkDot(color: theme.ink, size: 3.5) } else { Color.clear.frame(height: 3.5) }
@@ -469,7 +460,7 @@ struct TasksView: View {
     case .systemSmall:
       VStack(alignment: .leading, spacing: 5) {
         HStack {
-          Text("Attività").font(theme.font(16, bold: true)).foregroundStyle(theme.ink)
+          TitleText(theme: theme, text: "Attività", size: 16).padding(.bottom, 3)
           Spacer()
           Text("\(open)").font(theme.font(16, bold: true)).foregroundStyle(theme.accent)
         }
@@ -482,7 +473,7 @@ struct TasksView: View {
     case .systemMedium:
       VStack(alignment: .leading, spacing: 4) {
         HStack {
-          Text("Attività").font(theme.font(16, bold: true)).foregroundStyle(theme.ink)
+          TitleText(theme: theme, text: "Attività", size: 16).padding(.bottom, 3)
           Spacer()
           Text(open == 0 ? "tutto fatto" : "\(open) da fare").font(theme.font(13)).foregroundStyle(theme.accent)
         }
@@ -496,13 +487,13 @@ struct TasksView: View {
     default:
       VStack(alignment: .leading, spacing: 4) {
         HStack {
-          Text("Attività").font(theme.font(20, bold: true)).foregroundStyle(theme.ink)
+          TitleText(theme: theme, text: "Attività", size: 20).padding(.bottom, 3)
           Spacer()
           Text(open == 0 ? "tutto fatto" : "\(open) da fare").font(theme.font(14)).foregroundStyle(theme.accent)
         }
         let rows = limitRows(groups, max: 11)
         ForEach(rows) { g in
-          Text(g.name).font(theme.font(13, bold: true)).foregroundStyle(g.name == "In ritardo" ? theme.red : theme.soft).padding(.top, 3)
+          TitleText(theme: theme, text: g.name, size: 13, color: g.name == "In ritardo" ? theme.red : theme.soft).padding(.top, 3).padding(.bottom, 2)
           ForEach(g.tasks) { TaskLine(theme: theme, task: $0, size: 14) }
         }
         if flat.isEmpty { Empty(theme: theme, text: "Niente da fare") }
@@ -592,7 +583,7 @@ struct AgendaView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         VStack(alignment: .leading, spacing: 5) {
-          Text("Attività").font(theme.font(15, bold: true)).foregroundStyle(theme.ink)
+          TitleText(theme: theme, text: "Attività", size: 15).padding(.bottom, 3)
           if tasks.isEmpty { Empty(theme: theme, text: "Niente da fare") }
           ForEach(Array(tasks.prefix(4))) { TaskLine(theme: theme, task: $0, size: 12) }
           Spacer(minLength: 0)
@@ -625,7 +616,7 @@ struct AgendaView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         VStack(alignment: .leading, spacing: 5) {
-          Text("Attività").font(theme.font(16, bold: true)).foregroundStyle(theme.ink)
+          TitleText(theme: theme, text: "Attività", size: 16).padding(.bottom, 3)
           if tasks.isEmpty { Empty(theme: theme, text: "Niente da fare") }
           ForEach(Array(tasks.prefix(11))) { TaskLine(theme: theme, task: $0, size: 13) }
           Spacer(minLength: 0)

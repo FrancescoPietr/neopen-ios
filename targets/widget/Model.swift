@@ -19,6 +19,19 @@ struct WLook: Codable {
   var profile: [Double]?
   /// Your drawings (strokes in a 100 × 100 box) for: check.empty, check.done, today, dot, nav.prev, nav.next, log, tab.calendar.
   var drawings: [String: [[[Double]]]]?
+  // The sketchbook style of the app (missing in the files of older versions: then the plain look).
+  var sketch: Bool? = nil
+  var dark: Bool? = nil
+  var pattern: String? = nil
+  var rule: String? = nil
+  var pen: String? = nil
+  var sheet: String? = nil
+  var highlight: String? = nil
+  var prio1: String? = nil
+  var prio2: String? = nil
+  var prio3: String? = nil
+  var bg1: String? = nil
+  var bg3: String? = nil
 }
 
 struct WEvent: Codable, Identifiable, Hashable {
@@ -212,7 +225,7 @@ extension WData {
     let today = ymd(now)
     return WData(
       updated: 0,
-      look: WLook(paper: "#F6F0E1", ink: "#1E2A44", soft: "#5E6372", faint: "#9A9A99", line: "#C4C1B8", accent: "#D2453F", red: "#C8372D", hand: true, profile: nil, drawings: nil),
+      look: WLook(paper: "#F6F0E1", ink: "#1E2A44", soft: "#5E6372", faint: "#9A9A99", line: "#C4C1B8", accent: "#D2453F", red: "#C8372D", hand: true, profile: nil, drawings: nil, sketch: true, dark: false, pattern: "puntini", rule: "#DDD6C6", pen: "#26356E", sheet: "#FBF8F0", highlight: "#E7AE34", prio1: "#E4603F", prio2: "#EE9450", prio3: "#3F63B0", bg1: "#E4603F", bg3: "#8DBA98"),
       events: [
         WEvent(key: "1", title: "Riprese video", start: at(10, 0), end: at(12, 0), allDay: false, color: "#0B8043", done: false),
         WEvent(key: "2", title: "Palestra", start: at(18, 0), end: at(19, 30), allDay: false, color: "#8E44AD", done: false),

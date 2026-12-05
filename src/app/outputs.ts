@@ -45,7 +45,17 @@ function look() {
     hand: T.hand,
     profile: drawings.get("rule")?.profile ?? null,
     drawings: Object.fromEntries(["check.empty", "check.done", "today", "dot", "nav.prev", "nav.next", "log", "tab.calendar"].map((id) => [id, pick(id)]).filter(([, v]) => v)),
+    ...sketchbook(),
+    sheet: T.sheet,
+    prio1: T.prio1,
+    prio2: T.prio2,
+    prio3: T.prio3,
   };
+}
+
+/** The sketchbook style, also in the widgets and on the lock screen: paper with its ruling, grain and collage, the pen, the marker. */
+function sketchbook() {
+  return { sketch: T.sketch, dark: T.dark, pattern: T.look.pattern, rule: T.rule, pen: T.pen, highlight: T.highlight, bg1: T.bg1, bg3: T.bg3 };
 }
 
 /** Ticks made on the widget, applied to the vault. */
@@ -98,7 +108,7 @@ function writeWidgets(tasks: VaultTask[], events: CalEvent[]): void {
 }
 
 function baseState() {
-  return { paper: T.paper, ink: T.ink, soft: T.inkSoft, accent: T.accent, hand: T.hand };
+  return { paper: T.paper, ink: T.ink, soft: T.inkSoft, accent: T.accent, hand: T.hand, ...sketchbook() };
 }
 
 async function updateLive(tasks: VaultTask[], events: CalEvent[], onScreen: boolean): Promise<void> {
