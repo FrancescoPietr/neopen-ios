@@ -217,8 +217,8 @@ struct LockView: View {
       let bigN = fitAllBig ? tasks.count : min(urgent.count, max(1, Int((room - 17.0) / 21.0)))
       let big = fitAllBig ? tasks : Array(urgent.prefix(bigN))
       let small = fitAllBig ? [] : Array(urgent.dropFirst(bigN)) + others
-      var smallRows = max(0, Int((room - Double(big.count) * 21.0) / 17.0))
-      if small.count + state.more > smallRows * 2 { smallRows = max(0, smallRows - 1) } // a line for "e altre N"
+      let rows0 = max(0, Int((room - Double(big.count) * 21.0) / 17.0))
+      let smallRows = small.count + state.more > rows0 * 2 ? max(0, rows0 - 1) : rows0 // a line for "e altre N"
       let smallN = min(small.count, smallRows * 2)
       let hidden = small.count - smallN + state.more
       VStack(alignment: .leading, spacing: 3) {
