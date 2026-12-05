@@ -385,6 +385,28 @@ export function BackBar({ label, onPress, title, right }: { label: string; onPre
   );
 }
 
+/**
+ * The top of every page, always the same: big title (underlined twice by hand in the sketchbook), a line under it
+ * (date, status) and, on the right, the page's own button.
+ */
+export function PageHeader({ title, subtitle, right, inset = true }: { title: string; subtitle?: string; right?: ReactNode; inset?: boolean }) {
+  return (
+    <View style={{ paddingHorizontal: inset ? SPACE.side : 0, paddingTop: SPACE.gap, paddingBottom: SPACE.gap * 1.5 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.gap * 2 }}>
+        <Text style={{ flex: 1, fontSize: 36, fontWeight: "700", color: T.ink }} numberOfLines={1}>
+          {title}
+        </Text>
+        {right}
+      </View>
+      <View style={{ width: Math.min(200, 40 + title.length * 15), marginTop: -2 }}>
+        <HandLine color={T.sketch ? T.pen : T.accent} weight={1.5} seed={`ph1${title}`} />
+        {T.sketch ? <HandLine color={T.pen} weight={1} seed={`ph2${title}`} style={{ marginTop: -3, marginLeft: 8 }} /> : null}
+      </View>
+      {subtitle ? <Text style={{ fontSize: 17, color: T.inkSoft, marginTop: 4 }}>{subtitle}</Text> : null}
+    </View>
+  );
+}
+
 // ---------------------------------------------------------------- paper
 
 /** The background of the screens: the paper color with its ruling (dots, lines, squares or nothing). */
@@ -424,15 +446,14 @@ function Collage() {
   const shapes = useMemo(
     () => [
       { d: roughPatch(W * 0.62, -40, W * 0.55, H * 0.2, "c1", 18), c: T.bg1, st: dryStreaks(W * 0.62, -40, W * 0.55, H * 0.2, "c1", 0.6) },
-      { d: roughPatch(-50, H * 0.2, 110, H * 0.14, "c2", 14), c: T.bg2, st: dryStreaks(-50, H * 0.2, 110, H * 0.14, "c2", 0.6) },
       { d: roughPatch(-60, H * 0.7, W * 0.45, H * 0.22, "c3", 20), c: T.bg3, st: dryStreaks(-60, H * 0.7, W * 0.45, H * 0.22, "c3", 0.6) },
     ],
     [W, H, v]
   );
-  const lines = useMemo(() => roughLine(-20, H * 0.24, W + 20, H * 0.15, "cl1", 3) + roughLine(10, 0, 12, H, "cl2", 1.5), [W, H, v]);
+  const lines = useMemo(() => roughLine(10, 0, 12, H, "cl2", 1.5), [W, H, v]);
   return (
     <Svg width={W} height={H} style={StyleSheet.absoluteFill} pointerEvents="none">
-      <G opacity={T.dark ? 0.3 : 0.32}>
+      <G opacity={T.dark ? 0.24 : 0.26}>
         {shapes.map((x, i) => (
           <G key={i}>
             <Path d={x.d} fill={x.c} />

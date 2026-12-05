@@ -2,8 +2,8 @@
 import * as Clipboard from "expo-clipboard";
 import * as Sharing from "expo-sharing";
 import { useMemo, useState, useSyncExternalStore } from "react";
-import { ActivityIndicator, Alert, FlatList, Image, Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
-import { Dot, Glyph, HandFrame, HandSwitch, Press, RowLine, Text, TextInput } from "./theme/ui";
+import { ActivityIndicator, Alert, FlatList, Image, Modal, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from "react-native";
+import { Dot, Glyph, HandFrame, HandLine, HandSwitch, PageHeader, PaintPatch, Press, RowLine, Text, TextInput } from "./theme/ui";
 import { T, themed } from "./theme/theme";
 import { agenda } from "../app/agenda";
 import { model, Snapshot } from "../app/model";
@@ -52,9 +52,21 @@ const C = {
 function Section({ title, footer, children }: { title?: string; footer?: string; children: React.ReactNode }) {
   return (
     <View style={s.section}>
-      {title ? <Text style={s.sectionTitle}>{title}</Text> : null}
+      {title ? <SectionTitle title={title} /> : null}
       <HandFrame style={s.card} fill={T.sketch ? T.sheet : undefined}>{children}</HandFrame>
       {footer ? <Text style={s.footer}>{footer}</Text> : null}
+    </View>
+  );
+}
+
+/** The title of a section, the same on every page: bold, underlined by hand. */
+function SectionTitle({ title }: { title: string }) {
+  return (
+    <View style={{ marginBottom: 8, marginLeft: 2 }}>
+      <Text style={s.sectionTitle}>{title}</Text>
+      <View style={{ width: Math.min(200, 24 + title.length * 9) }}>
+        <HandLine color={T.sketch ? T.pen : T.line} weight={1.3} seed={`st${title}`} />
+      </View>
     </View>
   );
 }
@@ -138,7 +150,7 @@ function status(m: Snapshot): { title: string; detail: string; color: string; sy
 function StatusCard({ m }: { m: Snapshot }) {
   const st = status(m);
   return (
-    <HandFrame style={s.status} color={st.color} weight={1.3} fill={T.sketch ? T.sheet : undefined} tape={T.sketch}>
+    <HandFrame style={s.status} color={st.color} weight={1.3} fill={T.sketch ? T.sheet : undefined}>
       <View style={s.badge}>
         <Glyph name={st.symbol} size={40} color={st.color} />
       </View>
@@ -151,7 +163,26 @@ function StatusCard({ m }: { m: Snapshot }) {
           </View>
         ) : null}
       </View>
+      {m.hasPen && m.battery !== null ? <Battery level={m.battery} /> : null}
     </HandFrame>
+  );
+}
+
+/** The battery of the pen, drawn: a box filled with marker up to the level ("in carica" over 100). */
+function Battery({ level }: { level: number }) {
+  const charging = level > 100;
+  const pct = charging ? 100 : Math.max(0, Math.min(100, level));
+  const color = charging ? T.green : pct <= 20 ? T.red : T.sketch ? T.bg3 : T.green;
+  return (
+    <View style={{ alignItems: "center", gap: 4 }}>
+      <View style={{ flexDirection: "row", alignItems: "center" }}>
+        <HandFrame style={{ width: 50, height: 24 }} seed="batt" shadow={false}>
+          {pct > 3 ? <PaintPatch w={Math.max(6, (44 * pct) / 100)} h={16} color={color} seed="battfill" jitter={2} style={{ position: "absolute", left: 3, top: 4 }} /> : null}
+        </HandFrame>
+        <View style={{ width: 4, height: 10, backgroundColor: T.pen, borderRadius: 2, marginLeft: 1 }} />
+      </View>
+      <Text style={{ fontSize: 14, color: C.sub }}>{charging ? "in carica" : `${pct}%`}</Text>
+    </View>
   );
 }
 
@@ -161,7 +192,7 @@ export function HomeScreen({ go }: { go: (screen: "settings" | "log" | "look" | 
   const m = useModel();
   return (
     <ScrollView style={s.screen} contentContainerStyle={s.content}>
-      <Text style={s.largeTitle}>Neo Pen</Text>
+      <PageHeader title="Penna" subtitle={m.hasPen ? m.penName || "Neo Smartpen" : "Nessuna penna collegata"} inset={false} />
       <StatusCard m={m} />
 
       {!m.configured ? (
@@ -170,24 +201,23 @@ export function HomeScreen({ go }: { go: (screen: "settings" | "log" | "look" | 
         </Section>
       ) : null}
 
-      <Section title="Penna">
-        {m.hasPen ? (
-          <>
-            <Row label="Penna" value={m.penName || "Neo Smartpen"} />
-            {m.battery !== null ? <Row label="Batteria" value={m.battery > 100 ? "in carica" : `${m.battery}%`} /> : null}
-          </>
-        ) : m.bleState === "searching" ? (
-          <>
-            <View style={s.row}>
-              <ActivityIndicator />
-              <Text style={[s.rowLabel, { marginLeft: 10 }]}>Cerco la penna… togli il tappo</Text>
-            </View>
-            <Button label="Annulla" onPress={model.stopSearch} />
-          </>
-        ) : (
-          <Button label="Collega la penna" onPress={model.searchPen} disabled={m.bleState === "bluetoothOff" || m.bleState === "unauthorized"} />
-        )}
-      </Section>
+      {!m.hasPen ? (
+        <Section>
+          {m.bleState === "searching" ? (
+            <>
+              <View style={s.row}>
+                <ActivityIndicator />
+                <Text style={[s.rowLabel, { marginLeft: 10 }]}>Cerco la penna… togli il tappo</Text>
+              </View>
+              <Button label="Annulla" onPress={model.stopSearch} />
+            </>
+          ) : (
+            <Button label="Collega la penna" onPress={model.searchPen} disabled={m.bleState === "bluetoothOff" || m.bleState === "unauthorized"} />
+          )}
+        </Section>
+      ) : null}
+
+      <Notebooks />
 
       <Section title="Pagine" footer="Le pagine vanno anche allo script Google: se il PC ha Obsidian aperto le prende lui; altrimenti le note le scrive il telefono (Impostazioni → Pagine → note di Obsidian).">
         <Row label="Pagine sul telefono" value={String(m.pagesCount)} />
@@ -197,9 +227,7 @@ export function HomeScreen({ go }: { go: (screen: "settings" | "log" | "look" | 
         <Button label={m.uploading ? "Invio in corso…" : "Invia ora"} onPress={model.sendNow} disabled={m.uploading || !m.configured} />
       </Section>
 
-      <Notebooks />
-
-      <Section>
+      <Section title="Altro">
         <IconButton icon="bell" label="Avvisi e schermata di blocco" onPress={() => go("alerts")} />
         <IconButton icon="palette" label="Aspetto" onPress={() => go("look")} />
         <IconButton icon="settings" label="Impostazioni" onPress={() => go("settings")} />
@@ -245,19 +273,45 @@ function Notebooks() {
       "plain-text",
       current
     );
+  const colors = [T.prio1, T.prio3, T.highlight, T.bg3, T.prio2, T.bg2];
   return (
-    <Section title="Taccuini" footer="Tocca un taccuino per dargli un nome: è più facile ritrovare le sue note in Obsidian.">
-      {list.map(([id, e]) => {
-        const label = notebookLabel(e.key);
-        const named = label !== `Quaderno ${e.key.note}`;
-        return (
-          <Pressable key={id} onPress={() => rename(id, label, named ? label : "")} disabled={busy} style={({ pressed }) => pressed && { backgroundColor: C.line }}>
-            <Row label={label} value={`${named ? `n. ${e.key.note} · ` : ""}${e.pages} ${e.pages === 1 ? "pagina" : "pagine"}`} />
-          </Pressable>
-        );
-      })}
-      {busy ? <Text style={s.note}>Rinomino le note…</Text> : msg ? <Text style={s.note}>{msg}</Text> : null}
-    </Section>
+    <View style={s.section}>
+      <View style={{ flexDirection: "row", alignItems: "flex-start" }}>
+        <View style={{ flex: 1 }}>
+          <SectionTitle title="Taccuini" />
+        </View>
+        <Text style={[s.footer, { marginTop: 4 }]}>tocca per rinominare</Text>
+      </View>
+      <View style={s.covers}>
+        {list.map(([id, e], i) => {
+          const label = notebookLabel(e.key);
+          const named = label !== `Quaderno ${e.key.note}`;
+          return <Cover key={id} id={id} label={label} sub={`${named ? `n. ${e.key.note} · ` : ""}${e.pages} ${e.pages === 1 ? "pagina" : "pagine"}`} color={colors[i % colors.length]} busy={busy} onPress={() => rename(id, label, named ? label : "")} />;
+        })}
+      </View>
+      {busy ? <Text style={s.footer}>Rinomino le note…</Text> : msg ? <Text style={s.footer}>{msg}</Text> : null}
+    </View>
+  );
+}
+
+/** A notebook as its cover: painted, with the spine and a label with its name. */
+function Cover({ id, label, sub, color, busy, onPress }: { id: string; label: string; sub: string; color: string; busy: boolean; onPress: () => void }) {
+  const { width } = useWindowDimensions();
+  const w = Math.floor((Math.min(width, 620) - 32 - 16) / 2);
+  const h = Math.round(w * 0.86);
+  return (
+    <Press onPress={onPress} disabled={busy}>
+      <HandFrame style={{ width: w, height: h }} seed={`cov${id}`} shadow={T.sketch}>
+        <PaintPatch w={w - 4} h={h - 4} color={color} seed={`covp${id}`} jitter={4} style={{ position: "absolute", left: 2, top: 2 }} />
+        <View style={{ position: "absolute", left: 12, top: 4, bottom: 4, width: 1.5, backgroundColor: T.pen, opacity: 0.6 }} />
+        <HandFrame style={{ position: "absolute", left: 22, right: 12, top: h * 0.22, paddingHorizontal: 10, paddingVertical: 8 }} fill={T.sheet} seed={`covl${id}`} shadow={false}>
+          <Text style={{ fontSize: 19, fontWeight: "700", color: T.ink }} numberOfLines={2}>
+            {label}
+          </Text>
+          <Text style={{ fontSize: 13, color: T.inkSoft, marginTop: 2 }}>{sub}</Text>
+        </HandFrame>
+      </HandFrame>
+    </Press>
   );
 }
 
@@ -710,8 +764,9 @@ const s = themed(() => StyleSheet.create({
   screen: { flex: 1 },
   content: { padding: 16, paddingBottom: 40 },
   largeTitle: { fontSize: 38, fontWeight: "700", color: C.text, marginBottom: 12 },
-  section: { marginBottom: 22 },
-  sectionTitle: { fontSize: 16, color: C.sub, marginLeft: 12, marginBottom: 4 },
+  section: { marginBottom: 24 },
+  sectionTitle: { fontSize: 20, fontWeight: "700", color: C.text },
+  covers: { flexDirection: "row", flexWrap: "wrap", gap: 16 },
   footer: { fontSize: 14, color: C.sub, marginHorizontal: 12, marginTop: 6, lineHeight: 19 },
   card: { paddingVertical: 3 },
   row: { minHeight: 48, paddingHorizontal: 16, paddingVertical: 10, flexDirection: "row", alignItems: "center" },
@@ -721,7 +776,7 @@ const s = themed(() => StyleSheet.create({
   input: { fontSize: 17, color: C.text, paddingHorizontal: 16, paddingVertical: 12 },
   mono: { fontFamily: "Menlo", fontSize: 13 },
   note: { fontSize: 13, color: C.sub, paddingHorizontal: 16, paddingVertical: 10 },
-  status: { flexDirection: "row", alignItems: "center", padding: 16, marginBottom: 22, gap: 14 },
+  status: { flexDirection: "row", alignItems: "center", padding: 16, marginBottom: 24, gap: 14 },
   badge: { width: 52, height: 52, alignItems: "center", justifyContent: "center" },
   statusTitle: { fontSize: 20, fontWeight: "700", color: C.text },
   statusDetail: { fontSize: 16, color: C.sub, marginTop: 2 },

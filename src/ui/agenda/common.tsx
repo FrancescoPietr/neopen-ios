@@ -163,7 +163,7 @@ export function SectionHeader({ title, right, color }: { title: string; right?: 
 export function Sheet({ children, seed, tape }: { children: React.ReactNode; seed: string; tape?: boolean }) {
   if (!T.sketch) return <>{children}</>;
   return (
-    <HandFrame fill={T.sheet} seed={seed} tape={tape} style={{ marginHorizontal: 10, marginTop: 14, paddingBottom: 8 }}>
+    <HandFrame fill={T.sheet} seed={seed} tape={tape} style={{ marginHorizontal: 16, marginTop: 16, paddingBottom: 8 }}>
       {children}
     </HandFrame>
   );
@@ -209,7 +209,7 @@ export const s = themed(() => StyleSheet.create({
   eventRow: { flexDirection: "row", gap: 10, paddingVertical: 11, paddingRight: 16 },
   eventTime: { width: 58 },
   eventTimeText: { fontSize: 13, color: C.text, fontVariant: ["tabular-nums"] },
-  sectionHeader: { flexDirection: "row", alignItems: "baseline", paddingHorizontal: 16, paddingTop: 20, paddingBottom: 4 },
+  sectionHeader: { flexDirection: "row", alignItems: "baseline", paddingHorizontal: 16, paddingTop: 16, paddingBottom: 6 },
   sectionTitle: { fontSize: 18, fontWeight: "700", color: C.text },
   sectionRight: { fontSize: 13, color: C.sub, marginLeft: "auto" },
   segmented: { flexDirection: "row", marginHorizontal: 16, marginVertical: 6 },
