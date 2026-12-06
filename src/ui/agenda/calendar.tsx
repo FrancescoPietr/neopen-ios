@@ -395,11 +395,16 @@ export function CalendarScreen({
     setSel(d);
     setMonth(monthOf(d));
   };
-  // from a widget
+  // from a widget: the month, with that day chosen under it (tap it to open it). Each tap on the widget only once:
+  // before, the screen opened again on that day every time it was drawn anew (another tab, the Duo opened or closed).
   useEffect(() => {
-    if (!jump) return;
-    if (jump.day) openDay(jump.day);
-    else setDay(null);
+    if (!jump || jump.at <= usedJump) return;
+    usedJump = jump.at;
+    setDay(null);
+    if (jump.day) {
+      setSel(jump.day);
+      setMonth(monthOf(jump.day));
+    }
   }, [jump?.at]);
   return day ? (
     <DayScreen day={day} onGo={openDay} onBack={() => setDay(null)} onTask={onTask} onEvent={onEvent} />
@@ -407,6 +412,9 @@ export function CalendarScreen({
     <MonthScreen month={month} sel={sel} onMonth={changeMonth} onSelect={select} onOpen={openDay} onAdd={onAdd} onTask={onTask} onEvent={onEvent} />
   );
 }
+
+/** The last widget tap already shown. */
+let usedJump = 0;
 
 const st = themed(() => StyleSheet.create({
   tools: { flexDirection: "row", alignItems: "center", gap: 20 },

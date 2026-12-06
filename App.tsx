@@ -1,7 +1,7 @@
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { AppState, Linking, Pressable, StyleSheet, View, useWindowDimensions } from "react-native";
-import { BackBar, Glyph, HandFrame, HandLine, PaintPatch, Paper, Press, Text, TwosIn } from "./src/ui/theme/ui";
+import { BackBar, EdgeSwipeBack, Glyph, HandFrame, HandLine, PaintPatch, Paper, Press, Text, TwosIn } from "./src/ui/theme/ui";
 import { Onboarding, onboarding } from "./src/ui/onboarding";
 import { T, theme, themed } from "./src/ui/theme/theme";
 import { roughBlob } from "./src/ui/theme/rough";
@@ -9,7 +9,7 @@ import Svg, { Path } from "react-native-svg";
 import { LookScreen } from "./src/ui/look";
 import { AlertsScreen } from "./src/ui/alertsScreen";
 
-import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { agenda, CalEvent } from "./src/app/agenda";
 import { VaultTask } from "./src/core/tasks";
 import { CalendarScreen } from "./src/ui/agenda/calendar";
@@ -46,6 +46,13 @@ export default function App() {
   const [event, setEvent] = useState<CalEvent | null>(null);
   const [adding, setAdding] = useState(false);
   const [day, setDay] = useState<string | null>(null);
+  /** Tapping a tab (even the open one) goes back to its first page: the screens are made anew. */
+  const [home, setHome] = useState(0);
+  const openTab = (id: Tab) => {
+    setTab(id);
+    setPen("home");
+    setHome((n) => n + 1);
+  };
   /** From a widget: open a day of the calendar (or the month), or the tasks. */
   const [jump, setJump] = useState<{ day: string | null; at: number } | null>(null);
   useEffect(() => {
@@ -124,7 +131,8 @@ export default function App() {
           </HandFrame>
         ) : null}
 
-        <TwosIn key={`${tab}-${pen}-${wide}`} seed={`${tab}-${pen}`}>
+        <EdgeSwipeBack>
+        <TwosIn key={`${tab}-${pen}-${wide}-${home}`} seed={`${tab}-${pen}`}>
           {wide && agendaTab ? (
             <View style={styles.split}>
               <View style={{ flex: 1 }}>
@@ -157,6 +165,7 @@ export default function App() {
             </View>
           ) : null}
         </TwosIn>
+        </EdgeSwipeBack>
 
         {showFab ? (
           <Pressable onPress={() => setAdding(true)} style={styles.fab}>
@@ -168,9 +177,9 @@ export default function App() {
         ) : null}
 
         <SafeAreaView edges={["bottom"]} style={styles.tabs}>
-          <HandLine style={{ position: "absolute", left: 6, right: 6, top: -3 }} seed="tabs" />
+          <TabLine />
           {tabs.map((t) => (
-            <Press key={t.id} onPress={() => setTab(t.id)} style={styles.tab}>
+            <Press key={t.id} onPress={() => openTab(t.id)} style={styles.tab}>
               <View style={{ width: 46, height: 32, alignItems: "center", justifyContent: "center" }}>
                 {/* sketchbook: the open tab has a stroke of marker behind its icon */}
                 {T.sketch && tabOn(t.id) ? <PaintPatch w={46} h={30} color={T.highlight} seed={`tab${t.id}`} style={{ position: "absolute" }} /> : null}
@@ -190,6 +199,12 @@ export default function App() {
   );
 }
 
+/** The line over the tabs, from one edge of the screen to the other (also under the strip of the clock on the side). */
+function TabLine() {
+  const ins = useSafeAreaInsets();
+  return <HandLine style={{ position: "absolute", left: 6 - ins.left, right: 6 - ins.right, top: -3 }} seed="tabs" />;
+}
+
 const styles = themed(() =>
   StyleSheet.create({
     root: { flex: 1 },
@@ -199,7 +214,7 @@ const styles = themed(() =>
     bar: { height: 44, flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 12 },
     back: { fontSize: 18, color: T.accent },
     title: { fontSize: 19, fontWeight: "700", color: T.ink },
-    tabs: { flexDirection: "row", backgroundColor: T.paper },
+    tabs: { flexDirection: "row" },
     tab: { flex: 1, alignItems: "center", paddingTop: 8, paddingBottom: 2, gap: 1 },
     tabLabel: { fontSize: 12, color: T.faint },
     fab: { position: "absolute", right: 18, bottom: 100, width: 62, height: 62, alignItems: "center", justifyContent: "center" },

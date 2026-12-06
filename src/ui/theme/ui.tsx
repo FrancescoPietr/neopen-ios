@@ -1,7 +1,7 @@
 // Building blocks that follow the look: texts in the chosen handwriting and colors, and everything that would be a
 // perfect digital shape (lines, boxes, circles, check boxes, switches, dots) drawn as if with a pen.
 import { createContext, ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { Image, LayoutChangeEvent, Pressable, PressableProps, StyleProp, StyleSheet, Text as RNText, TextInput as RNTextInput, TextInputProps, TextProps, TextStyle, View, ViewStyle, useWindowDimensions } from "react-native";
+import { Animated, Image, LayoutChangeEvent, PanResponder, Pressable, PressableProps, StyleProp, StyleSheet, Text as RNText, TextInput as RNTextInput, TextInputProps, TextProps, TextStyle, View, ViewStyle, useWindowDimensions } from "react-native";
 import Svg, { Circle, ClipPath, Defs, G, Line, Path, Pattern, Rect } from "react-native-svg";
 import { ELEMENT } from "./catalog";
 import { drawings } from "./drawings";
@@ -387,7 +387,45 @@ export function NowMark({ color }: { color?: string }) {
 export const SPACE = { side: 16, gap: 8, section: 20 };
 
 /** The bar to go back, the same on every screen: "‹ Where you go back to" on the left, an optional title. */
+/** The way back of the pages on screen, the last opened on top (each BackBar puts its own). */
+const backStack: { current: () => void }[] = [];
+
+/**
+ * Swipe from the left edge to the right: back to the page before (like the "‹" at the top). Only from the first
+ * few points of the screen, so the swipes inside the pages (days, months) keep working. The page follows the finger.
+ */
+export function EdgeSwipeBack({ children }: { children: ReactNode }) {
+  const tx = useRef(new Animated.Value(0)).current;
+  const pan = useRef(
+    PanResponder.create({
+      onMoveShouldSetPanResponderCapture: (_e, g) => backStack.length > 0 && g.x0 < 30 && g.dx > 8 && Math.abs(g.dx) > Math.abs(g.dy) * 1.5,
+      onPanResponderMove: (_e, g) => tx.setValue(Math.max(0, Math.min(g.dx, 160)) * 0.45),
+      onPanResponderRelease: (_e, g) => {
+        if (g.dx > 70 || (g.dx > 30 && g.vx > 0.5)) backStack[backStack.length - 1]?.current();
+        Animated.timing(tx, { toValue: 0, duration: 160, useNativeDriver: true }).start();
+      },
+      onPanResponderTerminate: () => Animated.timing(tx, { toValue: 0, duration: 160, useNativeDriver: true }).start(),
+      onPanResponderTerminationRequest: () => false,
+    })
+  ).current;
+  return (
+    <Animated.View style={{ flex: 1, transform: [{ translateX: tx }] }} {...pan.panHandlers}>
+      {children}
+    </Animated.View>
+  );
+}
+
 export function BackBar({ label, onPress, title, right }: { label: string; onPress: () => void; title?: string; right?: ReactNode }) {
+  const back = useRef(onPress);
+  back.current = onPress;
+  useEffect(() => {
+    const entry = { current: () => back.current() };
+    backStack.push(entry);
+    return () => {
+      const i = backStack.indexOf(entry);
+      if (i >= 0) backStack.splice(i, 1);
+    };
+  }, []);
   return (
     <View style={{ height: 44, flexDirection: "row", alignItems: "center", paddingHorizontal: SPACE.side }}>
       <Pressable onPress={onPress} hitSlop={12} style={{ flexDirection: "row", alignItems: "center", gap: 4, flex: 1 }}>
@@ -428,11 +466,14 @@ export function PageHeader({ title, subtitle, right, inset = true }: { title: st
 export function Paper({ children, style }: { children?: ReactNode; style?: StyleProp<ViewStyle> }) {
   const pattern = T.look.pattern;
   const G = 24;
+  // the ruling as big as the screen, drawn again when it changes size (with "100%" it stayed as big as the closed
+  // Duo: opened, the right half had no dots)
+  const { width: W, height: H } = useWindowDimensions();
   return (
     <View style={[{ flex: 1, backgroundColor: T.paper }, style]}>
       {T.sketch ? <Collage /> : null}
       {pattern !== "liscio" ? (
-        <Svg width="100%" height="100%" style={StyleSheet.absoluteFill} pointerEvents="none">
+        <Svg key={`${W}x${H}`} width={W} height={H} style={{ position: "absolute", left: 0, top: 0 }} pointerEvents="none">
           <Defs>
             <Pattern id="ruling" x="0" y="0" width={G} height={G} patternUnits="userSpaceOnUse">
               {pattern === "puntini" ? <Circle cx={G / 2} cy={G / 2} r={1.1} fill={T.rule} /> : null}
@@ -440,7 +481,7 @@ export function Paper({ children, style }: { children?: ReactNode; style?: Style
               {pattern === "quadretti" ? <Path d={`M0 ${G - 0.5}H${G}M${G - 0.5} 0V${G}`} stroke={T.rule} strokeWidth={0.8} /> : null}
             </Pattern>
           </Defs>
-          <Rect x="0" y="0" width="100%" height="100%" fill="url(#ruling)" />
+          <Rect x="0" y="0" width={W} height={H} fill="url(#ruling)" />
         </Svg>
       ) : null}
       {T.sketch ? <Image source={GRAIN} resizeMode="repeat" style={[StyleSheet.absoluteFill, { opacity: T.dark ? 0.35 : 0.75 }]} pointerEvents="none" /> : null}
