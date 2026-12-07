@@ -3,7 +3,8 @@ import { useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { Text } from "../theme/ui";
 import { T, themed } from "../theme/theme";
-import { HandBar, HandCheck, HandFrame, HandLine, RowLine } from "../theme/ui";
+import { HandBar, HandCheck, HandFrame, HandLine, PaintPatch, RowLine } from "../theme/ui";
+import { openJoin, openPlace } from "../../app/openLinks";
 import { agenda, AgendaSnapshot, CalEvent } from "../../app/agenda";
 import { Priority, VaultTask, addDays, parseYmd, ymd } from "../../core/tasks";
 
@@ -117,6 +118,37 @@ export function TaskRow({ task, onPress, showDate, showProject = false }: { task
   );
 }
 
+/** From when the call of an event gets its button in the lists: 30 minutes before it starts, until it ends. */
+export const joinSoon = (ev: CalEvent, now = Date.now()) => !!ev.join && !ev.allDay && ev.end.getTime() > now && ev.start.getTime() - now < 30 * 60_000;
+
+/**
+ * The button to join the call of an event ("Partecipa"), or to open its link ("Apri il link"): a stroke of the
+ * accent behind a short word, as the buttons of the app. Tapped, the call opens in its app (Meet, Zoom, Teams…).
+ */
+export function JoinButton({ ev, big }: { ev: CalEvent; big?: boolean }) {
+  if (!ev.join) return null;
+  const label = ev.isCall ? "Partecipa" : "Apri il link";
+  const w = big ? 150 : 96;
+  const h = big ? 44 : 30;
+  return (
+    <Pressable onPress={() => void openJoin(ev.join!)} hitSlop={8} style={({ pressed }) => [{ width: w, height: h, alignItems: "center", justifyContent: "center" }, pressed && { opacity: 0.6 }]}>
+      <PaintPatch w={w} h={h} color={T.sketch ? T.highlight : C.accent} seed={`join${big ? "b" : ""}`} jitter={3} style={{ position: "absolute", left: 0, top: 0 }} />
+      <Text style={{ fontSize: big ? 18 : 15, fontWeight: "700", color: T.sketch ? (T.dark ? T.paper : T.ink) : "#fff" }}>{label}</Text>
+    </Pressable>
+  );
+}
+
+/** The address of an event, tappable: opens in the maps chosen in the settings. */
+export function PlaceLink({ place, style }: { place: string; style?: object }) {
+  return (
+    <Pressable onPress={() => void openPlace(place)} hitSlop={6}>
+      <Text style={[{ fontSize: 13, color: C.blue, textDecorationLine: "underline" }, style]} numberOfLines={2}>
+        {place}
+      </Text>
+    </Pressable>
+  );
+}
+
 export function EventRow({ ev, onPress }: { ev: CalEvent; onPress: () => void }) {
   return (
     <Pressable onPress={onPress} style={({ pressed }) => [s.eventRow, pressed && { backgroundColor: C.line }]}>
@@ -135,8 +167,9 @@ export function EventRow({ ev, onPress }: { ev: CalEvent; onPress: () => void })
         <Text style={[s.taskTitle, /^\s*✓/.test(ev.title) ? { color: C.faint, textDecorationLine: "line-through" } : null]} numberOfLines={2}>
           {ev.title}
         </Text>
-        {ev.location ? <Text style={s.meta}>{ev.location}</Text> : null}
+        {ev.place ? <PlaceLink place={ev.place} /> : null}
       </View>
+      {joinSoon(ev) ? <JoinButton ev={ev} /> : null}
       <RowLine />
     </Pressable>
   );

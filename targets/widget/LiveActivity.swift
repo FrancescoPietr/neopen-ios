@@ -108,6 +108,7 @@ struct LiveTheme {
   var soft: Color { Color(hex: state.soft) }
   var accent: Color { Color(hex: state.accent) }
   var sketch: Bool { state.sketch ?? false }
+  var highlight: Color { Color(hex: state.highlight ?? state.accent) }
   var pen: Color { Color(hex: state.pen ?? state.soft) }
   var paperStyle: PaperStyle {
     PaperStyle(paper: state.paper, rule: state.rule ?? state.paper, pattern: state.pattern ?? "liscio", sketch: sketch, dark: state.dark ?? false, pen: state.pen ?? state.soft, bg1: state.bg1, bg3: state.bg3, grain: false)
@@ -266,6 +267,9 @@ struct LockView: View {
             ColorBar(color: Color(hex: e.color ?? state.accent)).frame(height: 17)
             Text(e.title).font(theme.font(15)).foregroundStyle(theme.ink).lineLimit(1)
             Spacer(minLength: 4)
+            if let j = e.join, let url = URL(string: j) {
+              JoinPill(url: url, fill: theme.sketch ? theme.highlight : theme.accent, text: theme.sketch ? ((state.dark ?? false) ? Color(hex: state.paper) : theme.ink) : .white, font: theme.font(12, bold: true), sketch: theme.sketch)
+            }
             Text(e.time).font(theme.font(12)).foregroundStyle(theme.soft).lineLimit(1)
             EventClock(item: e, theme: theme, size: 15)
           }

@@ -43,6 +43,8 @@ struct WEvent: Codable, Identifiable, Hashable {
   var allDay: Bool
   var color: String
   var done: Bool
+  /// The link of the call (it opens the app, which opens the call), when the event has one.
+  var join: String? = nil
   var id: String { key }
   var startDate: Date { Date(timeIntervalSince1970: start / 1000) }
   var endDate: Date { Date(timeIntervalSince1970: end / 1000) }
@@ -156,6 +158,8 @@ struct AgendaItem: Identifiable, Hashable {
   var done: Bool
   var tomorrow: Bool
   var event: Bool
+  /// "Partecipa": from 30 minutes before the call until it ends.
+  var join: URL? = nil
 }
 
 extension WData {
@@ -170,7 +174,9 @@ extension WData {
       guard isToday || (tomorrow && day == next) else { continue }
       if !e.allDay && e.endDate <= now { continue }
       let time = e.allDay ? "tutto il giorno" : hm(e.startDate)
-      out.append((e.allDay ? e.startDate.startOfDay : e.startDate, AgendaItem(id: e.key, title: e.title, time: time, color: e.color, done: false, tomorrow: !isToday, event: true)))
+      let soon = !e.allDay && e.startDate.addingTimeInterval(-30 * 60) <= now && e.endDate > now
+      let join = soon ? e.join.flatMap { URL(string: $0) } : nil
+      out.append((e.allDay ? e.startDate.startOfDay : e.startDate, AgendaItem(id: e.key, title: e.title, time: time, color: e.color, done: false, tomorrow: !isToday, event: true, join: join)))
     }
     for t in tasks where !t.done {
       guard let time = t.time, let date = t.date, date == today || (tomorrow && date == next) else { continue }

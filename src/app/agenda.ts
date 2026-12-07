@@ -10,6 +10,7 @@ import { DailyConfig, TaskEdit, appendTask, buildIndex, deleteTask, editTask, to
 import { readJson, readText, writeJson, writeText } from "./files";
 import { FollowChange, PenTimed, diffPenTimed, isPenAppointment, penBlockLines, penTimedTasks } from "../core/follow";
 import { VaultTask, ymd } from "../core/tasks";
+import { eventLinks } from "../core/eventLinks";
 
 export interface CalEvent {
   id: string;
@@ -21,6 +22,40 @@ export interface CalEvent {
   color: string;
   location: string | null;
   recurring: boolean;
+  /** The call to join (Meet, Zoom, Teams, …) or the link of the event; null if none. */
+  join: string | null;
+  /** `join` is a video call ("Partecipa"), not just a link ("Apri il link"). */
+  isCall: boolean;
+  /** The address to open in the maps (not a link, not "Google Meet"). */
+  place: string | null;
+  /** The other links written in the event. */
+  links: string[];
+}
+
+/** Our event from one of the iPhone calendar (with its call and its place found in URL, place and notes). */
+function calEvent(e: Cal.ExpoCalendarEvent, color: string): CalEvent {
+  const ex = e as { url?: string | null; notes?: string | null };
+  let links = { join: null as string | null, isCall: false, place: null as string | null, others: [] as string[] };
+  try {
+    links = eventLinks({ url: ex.url ?? null, location: e.location ?? null, notes: ex.notes ?? null });
+  } catch {
+    /* an event without readable notes: no links */
+  }
+  return {
+    id: e.id as string,
+    calendarId: e.calendarId as string,
+    title: e.title || "(senza titolo)",
+    start: toDate(e.startDate as Date | string),
+    end: toDate(e.endDate as Date | string),
+    allDay: !!e.allDay,
+    color,
+    location: e.location ?? null,
+    recurring: !!e.recurrenceRule,
+    join: links.join,
+    isCall: links.isCall,
+    place: links.place,
+    links: links.others,
+  };
 }
 
 export interface CalInfo {
@@ -424,17 +459,7 @@ class Agenda {
       const seen = new Set<string>();
       const out: CalEvent[] = [];
       for (const e of list) {
-        const ev: CalEvent = {
-          id: e.id,
-          calendarId: e.calendarId,
-          title: e.title || "(senza titolo)",
-          start: toDate(e.startDate),
-          end: toDate(e.endDate),
-          allDay: !!e.allDay,
-          color: colors.get(e.calendarId) ?? "#0A63D6",
-          location: e.location ?? null,
-          recurring: !!e.recurrenceRule,
-        };
+        const ev = calEvent(e, colors.get(e.calendarId) ?? "#0A63D6");
         const k = `${ev.title.replace(/^\s*✓\s*/, "").trim().toLowerCase()}|${ev.start.getTime()}|${ev.end.getTime()}`;
         if (seen.has(k)) continue;
         seen.add(k);
@@ -462,17 +487,7 @@ class Agenda {
       // day by day with the calendar (not +24 h: the day the clocks change has 23 or 25 hours)
       for (const d = new Date(a); d.getTime() < b; d.setDate(d.getDate() + 1)) events[ymd(d)] = [];
       for (const e of list) {
-        const ev: CalEvent = {
-          id: e.id,
-          calendarId: e.calendarId,
-          title: e.title || "(senza titolo)",
-          start: toDate(e.startDate),
-          end: toDate(e.endDate),
-          allDay: !!e.allDay,
-          color: colors.get(e.calendarId) ?? "#0A63D6",
-          location: e.location ?? null,
-          recurring: !!e.recurrenceRule,
-        };
+        const ev = calEvent(e, colors.get(e.calendarId) ?? "#0A63D6");
         // an event spanning several days appears on each of them
         const first = new Date(ev.start.getFullYear(), ev.start.getMonth(), ev.start.getDate());
         for (let d = new Date(first); d < ev.end || ymd(d) === ymd(ev.start); d.setDate(d.getDate() + 1)) {

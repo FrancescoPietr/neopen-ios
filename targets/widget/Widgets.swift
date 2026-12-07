@@ -35,7 +35,9 @@ struct NeoProvider: TimelineProvider {
     // a new entry when something starts or ends in the next hours, and at midnight
     var times: [Date] = [now]
     for e in data.events where !e.allDay {
-      for t in [e.startDate, e.endDate] where t > now && t < now.addingTimeInterval(12 * 3600) { times.append(t) }
+      // also 30 minutes before a call: its "Partecipa" appears
+      let early = e.join != nil ? [e.startDate.addingTimeInterval(-30 * 60)] : []
+      for t in [e.startDate, e.endDate] + early where t > now && t < now.addingTimeInterval(12 * 3600) { times.append(t) }
     }
     times.append(now.adding(days: 1).startOfDay)
     let entries = Array(Set(times)).sorted().prefix(24).map { NeoEntry(date: $0, data: data) }
@@ -271,6 +273,9 @@ struct EventLine: View {
         Text(item.tomorrow ? "domani \(item.time)" : item.time).font(theme.font(size - 3)).foregroundStyle(theme.soft).lineLimit(1)
       }
       Spacer(minLength: 0)
+      if let url = item.join {
+        JoinPill(url: url, fill: theme.sketch ? theme.highlight : theme.accent, text: theme.sketch ? theme.onHighlight : .white, font: theme.font(size - 1, bold: true), sketch: theme.sketch)
+      }
     }
   }
 }
@@ -340,7 +345,8 @@ struct CalendarView: View {
         Spacer(minLength: 0)
       }
       .frame(maxWidth: .infinity, alignment: .leading)
-      .widgetURL(URL(string: "neotransfer://giorno/\(ymd(entry.date))"))
+      // the small widget has one tap only: with a call about to start ("Partecipa" on it) the tap opens the call
+      .widgetURL(items.prefix(2).compactMap { $0.join }.first ?? URL(string: "neotransfer://giorno/\(ymd(entry.date))"))
       .paper(theme)
     case .systemMedium:
       HStack(alignment: .top, spacing: 12) {

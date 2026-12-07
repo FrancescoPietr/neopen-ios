@@ -5,7 +5,7 @@
 import { AppState } from "react-native";
 import NeoPenBle from "../../modules/neopen-ble";
 import { ReminderEvent } from "../core/reminders";
-import { comingEvents, todayTasks, uniqueEvents } from "../core/lockCard";
+import { comingEvents, joinLink, todayTasks, uniqueEvents } from "../core/lockCard";
 import { VaultTask, ymd } from "../core/tasks";
 import { drawings } from "../ui/theme/drawings";
 import { T, theme } from "../ui/theme/theme";
@@ -98,6 +98,7 @@ function writeWidgets(tasks: VaultTask[], events: CalEvent[]): void {
       allDay: e.allDay,
       color: e.color,
       done: /^\s*✓/.test(e.title),
+      ...(e.join && e.isCall ? { join: joinLink(e.join) } : {}),
     })),
     // days with something to do, for the dots of the month (also months away)
     taskDays: [...new Set(tasks.filter((t) => !t.done && t.date).map((t) => t.date as string))].sort(),
@@ -111,16 +112,31 @@ function baseState() {
   return { paper: T.paper, ink: T.ink, soft: T.inkSoft, accent: T.accent, hand: T.hand, ...sketchbook() };
 }
 
-async function updateLive(tasks: VaultTask[], events: CalEvent[], onScreen: boolean): Promise<void> {
+/** One update of the lock screen card at a time: two at once both found no card and both started one. */
+let liveQueue: Promise<void> = Promise.resolve();
+
+function updateLive(tasks: VaultTask[], events: CalEvent[], onScreen: boolean): Promise<void> {
+  const next = liveQueue.then(() => updateLiveNow(tasks, events, onScreen)).catch(() => undefined);
+  liveQueue = next;
+  return next;
+}
+
+async function updateLiveNow(tasks: VaultTask[], events: CalEvent[], onScreen: boolean): Promise<void> {
   if (!NeoPenBle.liveEnabled()) return;
   const s = alerts.get();
   const LIVE_TASKS = 24;
   const existing = NeoPenBle.liveList();
-  // the two separate ones of the previous version: replaced by the single card
-  for (const a of existing) if (a.kind !== "today") await NeoPenBle.liveEnd(a.id, 0);
-  const cur = existing.find((x) => x.kind === "today");
+  // the two separate ones of the previous version, and the cards iOS ended (after 8 hours) but still shows: away, so
+  // there is always one card only
+  for (const a of existing) if (a.kind !== "today" || a.state === "ended") await NeoPenBle.liveEnd(a.id, 0);
+  const live = existing.filter((x) => x.kind === "today" && x.state !== "ended");
+  // more than one (an older version, or two started together): the first stays, the others go
+  for (const a of live.slice(1)) await NeoPenBle.liveEnd(a.id, 0);
+  const cur = live[0];
 
-  const evs = s.countdown ? comingEvents(events).slice(0, 5) : [];
+  // the card shows at most two appointments with tasks: only those carry the link of the call (the data of the card
+  // must stay small, iOS refuses a too big one)
+  const evs = (s.countdown ? comingEvents(events).slice(0, 5) : []).map((e, i) => (i < 2 ? e : { ...e, join: undefined }));
   const t = s.todayCard ? todayTasks(tasks) : { open: [], done: 0, total: 0 };
   if (!evs.length && !t.open.length) {
     if (cur) await NeoPenBle.liveEnd(cur.id, 0);
@@ -152,8 +168,9 @@ async function updateLive(tasks: VaultTask[], events: CalEvent[], onScreen: bool
   // when the next appointment starts or ends, iOS redraws the card
   const stale = evs.map((e) => (e.start > now ? e.start : e.end)).filter((x) => x > now).sort((a, b) => a - b)[0] ?? 0;
   const json = JSON.stringify(state);
-  if (cur) await NeoPenBle.liveUpdate(cur.id, json, stale);
-  else if (onScreen) await NeoPenBle.liveStart("today", json, stale);
+  // the card can't be updated any more (ended by iOS meanwhile): a new one in its place, still only one
+  const updated = cur ? await NeoPenBle.liveUpdate(cur.id, json, stale) : false;
+  if (!updated && onScreen) await NeoPenBle.liveStart("today", json, stale);
 }
 
 async function run(onScreen: boolean): Promise<void> {

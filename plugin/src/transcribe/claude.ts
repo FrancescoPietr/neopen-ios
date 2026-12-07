@@ -1,6 +1,7 @@
 // Trascrizione della scrittura a mano con l'API di Claude (Messages API + output JSON strutturato).
 
 import { requestUrl } from "obsidian";
+import { looksAlike, replaceWord } from "./lookalike";
 
 export interface TranscribedLine {
   /** "newnote": titolo con doppia sottolineatura a metà pagina → da qui inizia una nota nuova. */
@@ -811,4 +812,101 @@ export function bangPriority(text: string): string {
   const emoji = n >= 3 ? "🔺" : n === 2 ? "⏫" : "🔼";
   const cut = text.slice(0, m.index) + text.slice(m.index + m[0].length).replace(/^\s*/, " ");
   return `${cut.replace(/\s+/g, " ").trim()} ${emoji}`;
+}
+
+
+// ---------------------------------------------------------------- second look at the meaning
+
+const CONTEXT_RULES = `CONTEXT CHECK. You get the lines just transcribed from fast handwriting (mostly Italian; sometimes English or other languages). Reading cursive, some words may have been misread because letters look alike: a/o/e/c/u, n/m/u/r/v/i, l/d/t/b/h/k, s/r, g/q/y, i/e, and pairs like rn/m, cl/d, ol/d, ii/u, nn/m.
+For each line, ask: does the sentence make sense? Only when a word makes the sentence clearly odd AND another word that differs ONLY by such look-alike letters makes it clearly natural, propose that fix. Example: "volere il Golden Gate Bridge" → "vedere" (you see a bridge, you do not "want" it).
+Never: change names of people, places, brands or projects, numbers, times, dates, #tags or emoji; rephrase; add, remove or move words; correct grammar, spelling or style the author chose; touch a word that already fits. When in doubt, no fix. Most lines need none.
+fixes: [{line: index of the line (0-based), from: the word exactly as in the line, to: the replacement}].`;
+
+const CONTEXT_SCHEMA = {
+  type: "object",
+  properties: {
+    fixes: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { line: { type: "integer" }, from: { type: "string" }, to: { type: "string" } },
+        required: ["line", "from", "to"],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ["fixes"],
+  additionalProperties: false,
+};
+
+/**
+ * A second look, by meaning, at the words just transcribed: the first reading goes letter by letter and can pick a
+ * real word that makes no sense in the sentence ("volere il Golden Gate"). Only text (cheap). A fix is kept only if
+ * the two words really look alike in handwriting (checked here, not trusted): names, numbers, other words stay.
+ */
+export async function contextCheck(opts: {
+  apiKey: string;
+  apiBaseUrl?: string;
+  model: string;
+  lines: string[];
+  /** Text already in the note around these lines (to understand the topic). */
+  context?: string;
+  vocabulary?: string;
+}): Promise<{ lines: string[]; fixes: { from: string; to: string }[]; usage: Usage }> {
+  const none = { lines: opts.lines, fixes: [], usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, cost: 0 } };
+  // too little to have a context (a word or two): nothing to check
+  const words = opts.lines.join(" ").split(/\s+/).filter((w) => /\p{L}{2,}/u.test(w)).length;
+  if (words < 3) return none;
+  const parts = [
+    opts.context?.trim() ? `Text around (already in the note, for context only):\n"""\n${opts.context.trim().slice(-1500)}\n"""` : "",
+    opts.vocabulary?.trim() ? `Author's frequent words: ${opts.vocabulary.trim()}` : "",
+    `Lines to check:\n${opts.lines.map((l, i) => `${i}: ${l}`).join("\n")}`,
+  ].filter(Boolean);
+  const res = await requestUrl({
+    url: `${(opts.apiBaseUrl || "https://api.anthropic.com").replace(/\/+$/, "")}/v1/messages`,
+    method: "POST",
+    contentType: "application/json",
+    headers: { "x-api-key": opts.apiKey, "anthropic-version": "2023-06-01" },
+    body: JSON.stringify({
+      model: opts.model,
+      max_tokens: 800,
+      system: [{ type: "text", text: CONTEXT_RULES, cache_control: { type: "ephemeral" } }],
+      messages: [{ role: "user", content: [{ type: "text", text: parts.join("\n\n") }] }],
+      output_config: { format: { type: "json_schema", schema: CONTEXT_SCHEMA } },
+    }),
+    throw: false,
+  });
+  if (res.status >= 400) return none;
+  let parsed: { fixes?: { line?: number; from?: string; to?: string }[] } = {};
+  let usage = none.usage;
+  try {
+    const data = res.json;
+    const block = (data?.content ?? []).find((c: any) => c.type === "text");
+    parsed = JSON.parse(block?.text ?? "{}");
+    const u = data?.usage ?? {};
+    const base = {
+      inputTokens: Number(u.input_tokens) || 0,
+      outputTokens: Number(u.output_tokens) || 0,
+      cacheReadTokens: Number(u.cache_read_input_tokens) || 0,
+      cacheWriteTokens: Number(u.cache_creation_input_tokens) || 0,
+    };
+    usage = { ...base, cost: estimateCost(opts.model, base) };
+  } catch {
+    return none;
+  }
+  const lines = [...opts.lines];
+  const fixes: { from: string; to: string }[] = [];
+  for (const f of Array.isArray(parsed.fixes) ? parsed.fixes : []) {
+    const i = Number(f?.line);
+    const from = String(f?.from ?? "").trim();
+    const to = String(f?.to ?? "").trim();
+    if (!Number.isInteger(i) || i < 0 || i >= lines.length || !from || !to) continue;
+    // only a different reading of the same letters: never another word
+    if (!looksAlike(from, to)) continue;
+    const next = replaceWord(lines[i], from, to);
+    if (next === null) continue;
+    lines[i] = next;
+    fixes.push({ from, to });
+  }
+  return { lines, fixes, usage };
 }

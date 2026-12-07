@@ -147,9 +147,9 @@ public class NeoPenBleModule: Module {
     }
 
     /// Starts a Live Activity (only with the app on screen): its id, or "errore: …".
-    AsyncFunction("liveStart") { (kind: String, json: String, stale: Double) -> String in
-      LiveActivities.start(kind: kind, json: json, stale: stale)
-    }.runOnQueue(.main)
+    AsyncFunction("liveStart") { (kind: String, json: String, stale: Double) async -> String in
+      await LiveActivities.start(kind: kind, json: json, stale: stale)
+    }
 
     AsyncFunction("liveUpdate") { (id: String, json: String, stale: Double) async -> Bool in
       await LiveActivities.update(id: id, json: json, stale: stale)

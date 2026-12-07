@@ -8,7 +8,9 @@ import { themed } from "../theme/theme";
 import { agenda, CalEvent, isAppTask } from "../../app/agenda";
 import { parseQuickAdd } from "../../core/quickadd";
 import { Priority, VaultTask, addDays, nextOccurrence } from "../../core/tasks";
-import { C, Chip, PRIORITY_COLOR, dayLabel, hm, today, useAgenda } from "./common";
+import { C, Chip, JoinButton, PRIORITY_COLOR, PlaceLink, dayLabel, hm, today, useAgenda } from "./common";
+import { linkLabel } from "../../core/eventLinks";
+import { openJoin } from "../../app/openLinks";
 
 function Sheet({ visible, title, onClose, right, children }: { visible: boolean; title: string; onClose: () => void; right?: React.ReactNode; children: React.ReactNode }) {
   return (
@@ -350,9 +352,29 @@ export function EventSheet({ ev, onClose }: { ev: CalEvent | null; onClose: () =
         <Text style={st.evLine}>
           {ev.allDay ? `${dayLabel(dayKey(ev.start), true)} · tutto il giorno` : same ? `${dayLabel(dayKey(ev.start), true)} · ${hm(ev.start)}–${hm(ev.end)}` : `${dayLabel(dayKey(ev.start))} ${hm(ev.start)} → ${dayLabel(dayKey(ev.end))} ${hm(ev.end)}`}
         </Text>
-        {ev.location ? <Text style={st.evLine}>Luogo: {ev.location}</Text> : null}
+        {ev.place ? (
+          <View style={{ flexDirection: "row", marginTop: 8 }}>
+            <Text style={[st.evLine, { marginTop: 0 }]}>Luogo: </Text>
+            <PlaceLink place={ev.place} style={{ fontSize: 15, flex: 1 }} />
+          </View>
+        ) : null}
         {cal ? <Text style={st.evLine}>Calendario: {cal.title}</Text> : null}
         {ev.recurring ? <Text style={st.evLine}>Evento ricorrente</Text> : null}
+        {ev.join ? (
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 12, marginTop: 14 }}>
+            <JoinButton ev={ev} big />
+            <Text style={[st.evLine, { marginTop: 0, flex: 1 }]} numberOfLines={1}>
+              {ev.isCall ? linkLabel(ev.join) : ev.join.replace(/^https?:\/\//, "")}
+            </Text>
+          </View>
+        ) : null}
+        {ev.links.map((u) => (
+          <Pressable key={u} onPress={() => void openJoin(u)} hitSlop={4}>
+            <Text style={[st.evLine, { color: C.blue, textDecorationLine: "underline" }]} numberOfLines={1}>
+              {u.replace(/^https?:\/\//, "")}
+            </Text>
+          </Pressable>
+        ))}
       </HandFrame>
       <EventReminders ev={ev} />
       <HandFrame style={[st.card, { marginTop: 24 }]}>

@@ -57,6 +57,16 @@ export default function App() {
   const [jump, setJump] = useState<{ day: string | null; at: number } | null>(null);
   useEffect(() => {
     const open = (url: string | null | undefined) => {
+      // "Partecipa" on a widget or on the lock screen: the call opens right away (Meet, Zoom, Teams… in their app)
+      const join = url ? /^neotransfer:\/\/partecipa\?u=([^&]+)/.exec(url) : null;
+      if (join) {
+        try {
+          void Linking.openURL(decodeURIComponent(join[1])).catch(() => undefined);
+        } catch {
+          /* a broken link: nothing */
+        }
+        return;
+      }
       const m = url ? /neotransfer:\/\/(giorno|mese|attivita)(?:\/(\d{4}-\d{2}-\d{2}))?/.exec(url) : null;
       if (!m) return;
       if (m[1] === "attivita") setTab("tasks");

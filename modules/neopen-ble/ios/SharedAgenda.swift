@@ -46,10 +46,15 @@ enum LiveActivities {
     return false
   }
 
-  /// Starts one (only while the app is on screen). Returns its id, or "errore: …".
-  static func start(kind: String, json: String, stale: Double) -> String {
+  /// Starts one (only while the app is on screen). Returns its id, or "errore: …". The cards of the same kind still
+  /// on the lock screen go away first: iOS ends a card by itself after 8 hours but leaves it visible for a while, and
+  /// the new one appeared next to the old one (two cards, the old one with yesterday's things).
+  static func start(kind: String, json: String, stale: Double) async -> String {
     guard #available(iOS 16.2, *) else { return "errore: serve iOS 16.2" }
     guard let state = decode(json) else { return "errore: dati non validi" }
+    for a in Activity<NeoAttributes>.activities where a.attributes.kind == kind && a.activityState != .dismissed {
+      await a.end(nil, dismissalPolicy: .immediate)
+    }
     do {
       let content = ActivityContent(state: state, staleDate: stale > 0 ? Date(timeIntervalSince1970: stale / 1000) : nil)
       let a = try Activity<NeoAttributes>.request(attributes: NeoAttributes(kind: kind), content: content, pushType: nil)
@@ -61,7 +66,7 @@ enum LiveActivities {
 
   static func update(id: String, json: String, stale: Double) async -> Bool {
     guard #available(iOS 16.2, *), let state = decode(json) else { return false }
-    guard let a = Activity<NeoAttributes>.activities.first(where: { $0.id == id }) else { return false }
+    guard let a = Activity<NeoAttributes>.activities.first(where: { $0.id == id }), a.activityState == .active || a.activityState == .stale else { return false }
     await a.update(ActivityContent(state: state, staleDate: stale > 0 ? Date(timeIntervalSince1970: stale / 1000) : nil))
     return true
   }
@@ -77,8 +82,9 @@ enum LiveActivities {
 
   static func list() -> [[String: String]] {
     guard #available(iOS 16.2, *) else { return [] }
+    // also the ended ones still on screen (state "ended"): the app takes them away instead of adding a second card
     return Activity<NeoAttributes>.activities
-      .filter { $0.activityState == .active || $0.activityState == .stale }
-      .map { ["id": $0.id, "kind": $0.attributes.kind] }
+      .filter { $0.activityState != .dismissed }
+      .map { ["id": $0.id, "kind": $0.attributes.kind, "state": $0.activityState == .ended ? "ended" : "active"] }
   }
 }

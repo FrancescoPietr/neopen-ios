@@ -8,7 +8,7 @@ import { T, themed } from "../theme/theme";
 import { agenda, CalEvent, visibleEvents } from "../../app/agenda";
 import { onDay } from "../../core/taskStore";
 import { VaultTask, addDays, parseYmd, ymd } from "../../core/tasks";
-import { C, Check, Empty, PRIORITY_COLOR, SectionHeader, TaskRow, dayLabel, hm, monthLong, today, useAgenda } from "./common";
+import { C, Check, Empty, JoinButton, PRIORITY_COLOR, SectionHeader, TaskRow, dayLabel, hm, joinSoon, monthLong, today, useAgenda } from "./common";
 
 const WEEK = ["lun", "mar", "mer", "gio", "ven", "sab", "dom"];
 const WD_LONG = ["domenica", "lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato"];
@@ -250,6 +250,7 @@ function TimedRow({ item, onTask, onEvent }: { item: Timed; onTask: (t: VaultTas
       <Text style={[st.timedTitle, done && st.done]} numberOfLines={3}>
         {item.title}
       </Text>
+      {item.ev && !done && joinSoon(item.ev) ? <JoinButton ev={item.ev} /> : null}
       <RowLine />
     </Pressable>
   );

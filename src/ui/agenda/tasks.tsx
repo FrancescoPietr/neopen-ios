@@ -7,7 +7,7 @@ import { T, themed } from "../theme/theme";
 import { agenda, isAppTask } from "../../app/agenda";
 import { byDateTime, labels, overdue } from "../../core/taskStore";
 import { Priority, VaultTask, addDays, parseYmd } from "../../core/tasks";
-import { C, Empty, PRIORITY_COLOR, SectionHeader, Sheet, TaskRow, hm, today, useAgenda } from "./common";
+import { C, Empty, JoinButton, PRIORITY_COLOR, PlaceLink, SectionHeader, Sheet, TaskRow, hm, today, useAgenda } from "./common";
 
 const cap = (x: string) => x.replace(/^\p{L}/u, (c) => c.toUpperCase());
 const WD = ["domenica", "lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato"];
@@ -152,8 +152,12 @@ function NextEvent() {
             {hm(ev.start)}
             {cal ? ` · ${cal}` : ""}
           </Text>
+          {ev.place ? <PlaceLink place={ev.place} /> : null}
         </View>
-        <Text style={[st.nextWhen, mins <= 15 && { color: C.red }]}>{when}</Text>
+        <View style={{ alignItems: "flex-end", gap: 8 }}>
+          <Text style={[st.nextWhen, mins <= 15 && { color: C.red }]}>{when}</Text>
+          {ev.join ? <JoinButton ev={ev} /> : null}
+        </View>
       </HandFrame>
     </View>
   );

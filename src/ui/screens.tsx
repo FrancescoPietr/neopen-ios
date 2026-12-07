@@ -349,6 +349,23 @@ function PenCalendar({ value }: { value: string[] }) {
   );
 }
 
+/** Where the addresses of the events open (the calls open in their own app: Meet, Zoom, Teams, …). */
+function MapsChoice({ value }: { value: "apple" | "google" | undefined }) {
+  const row = (v: "apple" | "google", label: string) => (
+    <Pressable key={v} onPress={() => model.update({ mapsApp: v })} style={({ pressed }) => [s.row, { gap: 10 }, pressed && { backgroundColor: C.line }]}>
+      <Text style={[s.rowLabel, { flex: 1 }]}>{label}</Text>
+      {(value ?? "apple") === v ? <Glyph name="check.done" size={18} color={C.blue} weight={1.2} /> : null}
+      <RowLine />
+    </Pressable>
+  );
+  return (
+    <Section title="Indirizzi degli eventi" footer="Tocchi l'indirizzo di un evento e si apre qui. Le videochiamate (Meet, Zoom, Teams…) si aprono nella loro app.">
+      {row("apple", "Mappe di Apple")}
+      {row("google", "Google Maps")}
+    </Section>
+  );
+}
+
 /**
  * Le impostazioni dentro la penna: come risultavano l'ultima volta che si è collegata, e due interruttori. Un cambio
  * va alla penna subito se è collegata, altrimenti alla connessione dopo; poi la penna rimanda le sue impostazioni e
@@ -684,6 +701,8 @@ export function SettingsScreen() {
       </Section>
 
       <PenCalendar value={st.penCalendars} />
+
+      <MapsChoice value={st.mapsApp} />
 
       <Section
         title="Cartella del vault"

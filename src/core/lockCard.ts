@@ -8,7 +8,13 @@ export interface LockEvent {
   end: Date;
   allDay: boolean;
   color: string;
+  /** The call to join (button on the card), if any. */
+  join?: string | null;
+  isCall?: boolean;
 }
+
+/** The link a widget or the card opens: the app, which opens the call right away (widgets can only open their app). */
+export const joinLink = (url: string) => `neotransfer://partecipa?u=${encodeURIComponent(url)}`;
 
 const hm = (d: Date) => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 
@@ -38,6 +44,8 @@ export function comingEvents(events: LockEvent[], now = Date.now()) {
       start: e.start.getTime(),
       end: e.end.getTime(),
       color: e.color,
+      // a link to the call: "Partecipa" on the card (an ordinary link stays in the app)
+      ...(e.join && e.isCall ? { join: joinLink(e.join) } : {}),
     }));
 }
 

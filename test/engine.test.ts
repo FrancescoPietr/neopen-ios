@@ -56,7 +56,10 @@ function options(io: NodeVaultIO, answer: object, calls: { n: number }, log: str
     deviceId: "app-telefono",
     log: (m: string) => log.push(m),
     templater: (c: string, f: { basename: string }) => fillTemplate(c, /^\d{4}-\d{2}-\d{2}$/.test(f.basename) ? f.basename : "2026-10-26", f.basename),
-    request: async () => {
+    request: async (r?: { body?: string }) => {
+      // the second look at the meaning of the words (text only): no fixes, and it is not a transcription
+      if (String(r?.body ?? "").includes("CONTEXT CHECK"))
+        return { status: 200, text: JSON.stringify({ content: [{ type: "text", text: '{"fixes":[]}' }], usage: { input_tokens: 10, output_tokens: 5 } }) };
       calls.n++;
       return { status: 200, text: JSON.stringify({ content: [{ type: "text", text: JSON.stringify(answer) }], usage: { input_tokens: 1000, output_tokens: 100 } }) };
     },
@@ -357,4 +360,27 @@ test("rename a notebook from the app: folder, base-title notes and links follow;
   await setNotebookName({ io, log: () => {} }, "3_27_746", "");
   assert.ok(io.stat("Me/Taccuino 17-10-2026/Quaderno 746 - pagina 22.md"));
   assert.ok(io.read("Daily/2026-11-14.md")!.includes("[[Quaderno 746 - pagina 22]]"));
+});
+
+test("engine: a word read letter by letter but meaningless in the sentence is fixed by its meaning", async () => {
+  const { io } = vault();
+  const calls = { n: 0 };
+  const log: string[] = [];
+  const opts = options(io, answer(["[ ] volere il Golden Gate Bridge", "[ ] chiamare Marco"]), calls, log);
+  const base = opts.request;
+  opts.request = async (r?: { body?: string }) => {
+    if (String(r?.body ?? "").includes("CONTEXT CHECK"))
+      return {
+        status: 200,
+        // the second fix is not a look-alike word (a different name): refused
+        text: JSON.stringify({ content: [{ type: "text", text: JSON.stringify({ fixes: [{ line: 0, from: "volere", to: "vedere" }, { line: 1, from: "Marco", to: "Luca" }] }) }], usage: { input_tokens: 10, output_tokens: 5 } }),
+      };
+    return base(r);
+  };
+  const r = await transcribePages(opts, [{ key: key(30), strokes: page(26, 2) }]);
+  assert.equal(r.status, "ok", log.join("\n"));
+  const daily = io.read("Daily/2026-10-26.md")!;
+  assert.match(daily, /- \[ \] vedere il Golden Gate Bridge/, daily);
+  assert.match(daily, /- \[ \] chiamare Marco/);
+  assert.ok(log.some((l) => l.includes("«volere» → «vedere»")), log.join("\n"));
 });

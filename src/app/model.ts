@@ -45,6 +45,8 @@ export interface Settings {
   penMac?: string;
   /** Copia dei nomi dei quaderni (quelli veri stanno nel vault, nelle impostazioni del plugin). */
   notebookNames?: Record<string, string>;
+  /** Where the addresses of the events open: Apple Maps (default) or Google Maps. */
+  mapsApp?: "apple" | "google";
   penInfo?: { autoPowerOn: boolean; offlineData: boolean; capPowerOff?: boolean; battery: number; autoShutdown: number; at: number };
 }
 

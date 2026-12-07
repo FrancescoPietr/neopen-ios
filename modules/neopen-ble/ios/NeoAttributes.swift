@@ -15,6 +15,8 @@ public struct NeoAttributes: ActivityAttributes {
     public var color: String?
     /// Tasks only: 1 high, 2 medium, 3 low (the urgent ones are drawn bigger on the lock screen).
     public var priority: Int?
+    /// Events only: the link that opens the call (through the app), for the "Partecipa" button.
+    public var join: String?
   }
 
   public struct ContentState: Codable, Hashable {

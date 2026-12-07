@@ -8,7 +8,7 @@ import { adoptPhoneTasks } from "../notes/phoneTasks";
 import { expandBounds, renderStrokesPng } from "../render/png";
 import { PageStore } from "../store/PageStore";
 import { PageKey, Stroke, pageId } from "../types";
-import { HandwritingRef, TranscribedLine, bangPriority, keepTags, normalizeTaskLine, parseLine, readLineTime, readRowEdit, readTickedTask, transcribeWithClaude } from "./claude";
+import { HandwritingRef, TranscribedLine, bangPriority, contextCheck, keepTags, normalizeTaskLine, parseLine, readLineTime, readRowEdit, readTickedTask, transcribeWithClaude } from "./claude";
 import { planRowEdits } from "./rowEdits";
 import { findTaskBoxes, findTicks, letterHeight, taskLines, writtenRows } from "./ticks";
 import { svgToPngBase64 } from "../views/handwriting";
@@ -1391,6 +1391,22 @@ export class Transcriber {
     const cents = (result.usage.cost * 100).toFixed(2).replace(".", ",");
     const cached = result.usage.cacheReadTokens ? `, ${result.usage.cacheReadTokens} in cache` : "";
     this.log(`Costo ≈ ${cents} cent (${result.usage.inputTokens + result.usage.cacheReadTokens} token in entrata${cached}, ${result.usage.outputTokens} in uscita).`);
+
+    // seconda occhiata, al senso della frase: una parola letta lettera per lettera che nella frase non ha senso
+    // ("volere il Golden Gate") e che, cambiando solo lettere che a mano si somigliano, lo ha ("vedere")
+    if (!SAMPLE_TAGS.includes(result.page_tag)) {
+      const idx = result.lines.map((l, i) => (!l.text.trim() || /^\[\[drawing \d+\]\]$/.test(l.text.trim()) ? -1 : i)).filter((i) => i >= 0);
+      if (idx.length) {
+        try {
+          const chk = await contextCheck({ apiKey: s.apiKey, apiBaseUrl: s.apiBaseUrl, model: s.model, lines: idx.map((i) => result.lines[i].text), context: previousText, vocabulary: s.vocabulary });
+          idx.forEach((li, k) => (result.lines[li].text = chk.lines[k] ?? result.lines[li].text));
+          if (chk.usage.cost) this.onSpend(chk.usage.cost);
+          if (chk.fixes.length) this.log(`Riletto col senso della frase: ${chk.fixes.map((f) => `«${f.from}» → «${f.to}»`).join(", ")}.`);
+        } catch {
+          /* la seconda occhiata è solo un aiuto: senza, resta la prima lettura */
+        }
+      }
+    }
 
     // pagina #alfabeto: diventa un campione della calligrafia per le prossime trascrizioni, non una nota
     if (SAMPLE_TAGS.includes(result.page_tag)) {

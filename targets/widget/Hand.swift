@@ -404,3 +404,37 @@ struct TitleText: View {
       }
   }
 }
+
+
+// ---------------------------------------------------------------- "Partecipa": join a call from a widget or the card
+
+/// "Partecipa" (or "Join" on a phone in another language): short, as the buttons of the app.
+let joinLabel: String = (Locale.preferredLanguages.first ?? "it").lowercased().hasPrefix("it") ? "Partecipa" : "Join"
+
+/// The button that opens the call of an appointment (through the app, which opens Meet, Zoom, Teams… right away):
+/// a stroke of marker behind the word, as in the app.
+struct JoinPill: View {
+  let url: URL
+  let fill: Color
+  let text: Color
+  let font: Font
+  var sketch: Bool = true
+  var body: some View {
+    Link(destination: url) {
+      Text(joinLabel)
+        .font(font)
+        .foregroundStyle(text)
+        .lineLimit(1)
+        .fixedSize()
+        .padding(.horizontal, 8)
+        .padding(.vertical, 2)
+        .background {
+          if sketch {
+            RoughPatch(seed: "join", jitter: 2).fill(fill)
+          } else {
+            Capsule().fill(fill)
+          }
+        }
+    }
+  }
+}
