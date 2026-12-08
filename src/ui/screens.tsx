@@ -385,14 +385,14 @@ function PenOptions() {
       title="Impostazioni della penna"
       footer={
         "L'app legge queste impostazioni dalla penna e non le cambia mai da sola: si cambiano solo da qui, a mano, con la penna collegata.\n" +
-        "Accensione automatica: la penna si accende da sola quando togli il tappo o scrivi (senza, solo col tasto dietro).\n" +
-        "Spegnimento col tappo: la penna si spegne quando rimetti il tappo.\n" +
+        "Accensione quando scrivi: la penna spenta si accende appena la punta preme sul foglio (è l'impostazione che NeoLAB chiama «accensione automatica»).\n" +
+        "Accensione e spegnimento col tappo: togli il tappo e si accende, lo rimetti e si spegne. Sono la stessa impostazione della penna: non si separano.\n" +
         "Memoria: la penna salva quello che scrivi quando il telefono non c'è.\n" +
         (seen ? `Come risultava la penna l'ultima volta che si è collegata (${seen}).` : "La penna non si è ancora collegata con questa versione: i valori arrivano alla prossima connessione.")
       }
     >
-      <Toggle label="Accensione automatica" value={info?.autoPowerOn ?? true} onChange={(v) => set("autoPowerOn", v)} />
-      <Toggle label="Spegnimento col tappo" value={info?.capPowerOff ?? true} onChange={(v) => set("capPowerOff", v)} />
+      <Toggle label="Accensione quando scrivi" value={info?.autoPowerOn ?? true} onChange={(v) => set("autoPowerOn", v)} />
+      <Toggle label="Accensione e spegnimento col tappo" value={info?.capPowerOff ?? true} onChange={(v) => set("capPowerOff", v)} />
       <Toggle label="Memoria della penna" value={info?.offlineData ?? true} onChange={(v) => set("offlineData", v)} />
       <Pressable
         onPress={() =>

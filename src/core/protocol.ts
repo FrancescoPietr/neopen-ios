@@ -59,7 +59,7 @@ export const PenRequest = {
 
   /** Pen clock = phone time (stroke times depend on it). */
   setTime: (ms: number) => build(Cmd.settingChangeRequest, (w) => w.putShort(9).put(1).putLong(ms)),
-  /** Accensione automatica (togliendo il tappo o scrivendo): impostazione 4 della penna. */
+  /** Accensione quando la punta preme (NeoLAB: «power-on when the pen tip is pressed»): impostazione 4. Il tappo è la 3. */
   setAutoPowerOn: (on: boolean) => build(Cmd.settingChangeRequest, (w) => w.putShort(2).put(4).put(on ? 1 : 0)),
   /** Spegnimento quando metti il tappo: impostazione 3 della penna. */
   setCapPowerOff: (on: boolean) => build(Cmd.settingChangeRequest, (w) => w.putShort(2).put(3).put(on ? 1 : 0)),

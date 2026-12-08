@@ -157,6 +157,13 @@ export class PenSession {
         if (n > 0) this.note({ type: "pageUpdated", key: e.key, newStrokes: n });
         break;
       }
+      case "settingChanged": {
+        // la risposta della penna a un cambio: l'ha tenuto o no (prima non si vedeva)
+        const names: Record<number, string> = { 2: "Spegnimento automatico", 3: "Accensione e spegnimento col tappo", 4: "Accensione quando scrivi", 7: "Memoria" };
+        const name = names[e.setting];
+        if (name) this.log(`${name}: ${e.ok ? "la penna ha confermato" : "la penna ha RIFIUTATO il cambio"}.`);
+        break;
+      }
       case "lowBattery":
         this.log(`Batteria della penna bassa: ${e.level}%`);
         this.note({ type: "battery", level: e.level });
@@ -235,9 +242,9 @@ export class PenSession {
     // la penna si legge e basta: alla connessione l'app non le scrive più nessuna impostazione (come a ottobre).
     // Si cambiano solo a mano, dalle impostazioni dell'app, con la penna collegata.
     this.log(
-      `Penna: batteria ${s.battery > 100 ? "in carica" : s.battery + "%"}, accensione automatica ${s.autoPowerOn ? "sì" : "no"}, spegnimento col tappo ${s.capPowerOff ? "sì" : "no"}, memoria ${s.offlineData ? "sì" : "no"}, spegnimento dopo ${s.autoShutdown} min.`
+      `Penna: batteria ${s.battery > 100 ? "in carica" : s.battery + "%"}, accensione quando scrivi ${s.autoPowerOn ? "sì" : "no"}, tappo ${s.capPowerOff ? "sì" : "no"}, memoria ${s.offlineData ? "sì" : "no"}, spegnimento dopo ${s.autoShutdown} min.`
     );
-    if (!s.autoPowerOn) this.log("La penna ha l'accensione automatica spenta: si accende solo col tasto dietro.");
+    if (!s.autoPowerOn) this.log("La penna non si accende scrivendo: si accende togliendo il tappo o col tasto dietro.");
     this.note({ type: "authorized", version: v!, settings: s });
     this.note({ type: "battery", level: s.battery });
     if (this.options.live) {
@@ -263,7 +270,7 @@ export class PenSession {
   changeSetting(kind: "autoPowerOn" | "offlineData" | "capPowerOff", on: boolean): boolean {
     if (this.closed) return false;
     this.send(kind === "autoPowerOn" ? PenRequest.setAutoPowerOn(on) : kind === "capPowerOff" ? PenRequest.setCapPowerOff(on) : PenRequest.setOfflineData(on));
-    const name = kind === "autoPowerOn" ? "Accensione automatica" : kind === "capPowerOff" ? "Spegnimento col tappo" : "Memoria";
+    const name = kind === "autoPowerOn" ? "Accensione quando scrivi" : kind === "capPowerOff" ? "Accensione e spegnimento col tappo" : "Memoria";
     this.log(`${name} della penna: ${on ? "acceso" : "spento"} (dalle impostazioni).`);
     setTimeout(() => !this.closed && this.send(PenRequest.penStatus()), 800);
     return true;
