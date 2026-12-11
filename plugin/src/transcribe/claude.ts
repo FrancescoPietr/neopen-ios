@@ -910,3 +910,78 @@ export async function contextCheck(opts: {
   }
   return { lines, fixes, usage };
 }
+
+const ZOOM_RULES = `ZOOM CHECK. Each image is ONE line of handwriting, enlarged. For each question you get the word to look at and two possible readings: the one read from the whole page and the one read from the pen movement. Look closely at the letters of that word in its image and answer with the reading that matches what is written, copied exactly as given. If neither matches, write the word as you read it; if you really cannot tell, answer "?".`;
+
+const ZOOM_SCHEMA = {
+  type: "object",
+  properties: {
+    answers: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { i: { type: "integer" }, word: { type: "string" } },
+        required: ["i", "word"],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ["answers"],
+  additionalProperties: false,
+};
+
+/**
+ * Second look, enlarged, at the words where the image and the pen movement disagree ("volere" or "vedere"?): one
+ * cropped image per line. Returns for each question the word read ("" = could not tell, or the call failed).
+ */
+export async function zoomCheck(opts: {
+  apiKey: string;
+  apiBaseUrl?: string;
+  model: string;
+  items: { pngBase64: string; word: string; alt: string; line: string }[];
+}): Promise<{ words: string[]; usage: Usage }> {
+  const zero = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, cost: 0 };
+  const none = { words: opts.items.map(() => ""), usage: zero };
+  if (!opts.items.length) return none;
+  const content: any[] = [];
+  opts.items.forEach((it, i) => {
+    content.push({ type: "text", text: `Question ${i}: in the line read as "${it.line}", the word "${it.word}" or "${it.alt}"?` });
+    content.push({ type: "image", source: { type: "base64", media_type: "image/png", data: it.pngBase64 } });
+  });
+  const res = await requestUrl({
+    url: `${(opts.apiBaseUrl || "https://api.anthropic.com").replace(/\/+$/, "")}/v1/messages`,
+    method: "POST",
+    contentType: "application/json",
+    headers: { "x-api-key": opts.apiKey, "anthropic-version": "2023-06-01" },
+    body: JSON.stringify({
+      model: opts.model,
+      max_tokens: 400,
+      system: [{ type: "text", text: ZOOM_RULES }],
+      messages: [{ role: "user", content }],
+      output_config: { format: { type: "json_schema", schema: ZOOM_SCHEMA } },
+    }),
+    throw: false,
+  });
+  if (res.status >= 400) return none;
+  try {
+    const data = res.json;
+    const block = (data?.content ?? []).find((c: any) => c.type === "text");
+    const parsed = JSON.parse(block?.text ?? "{}") as { answers?: { i?: number; word?: string }[] };
+    const words = opts.items.map(() => "");
+    for (const a of Array.isArray(parsed.answers) ? parsed.answers : []) {
+      const i = Number(a?.i);
+      const w = String(a?.word ?? "").trim();
+      if (Number.isInteger(i) && i >= 0 && i < words.length && w !== "?") words[i] = w;
+    }
+    const u = data?.usage ?? {};
+    const base = {
+      inputTokens: Number(u.input_tokens) || 0,
+      outputTokens: Number(u.output_tokens) || 0,
+      cacheReadTokens: Number(u.cache_read_input_tokens) || 0,
+      cacheWriteTokens: Number(u.cache_creation_input_tokens) || 0,
+    };
+    return { words, usage: { ...base, cost: estimateCost(opts.model, base) } };
+  } catch {
+    return none;
+  }
+}

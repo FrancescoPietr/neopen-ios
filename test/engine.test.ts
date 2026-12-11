@@ -437,3 +437,58 @@ test("engine: the stroke reading reaches Claude as a hint; when it fails, the pa
     assert.match(io.read("Daily/2026-10-26.md")!, /- \[ \] chiamare Marco/);
   }
 });
+
+test("engine: a word corrected by hand in the note is learned and told to Claude next time", async () => {
+  const { io } = vault();
+  const calls = { n: 0 };
+  const log: string[] = [];
+  const bodies: string[] = [];
+  const opts = options(io, answer(["[ ] volere il Golden Gate Bridge", "[ ] chiamare Marco"], { line_boxes: [[10, 10, 300, 40], [10, 60, 300, 90]] }), calls, log);
+  const base = opts.request;
+  opts.request = async (r?: { body?: string }) => {
+    bodies.push(String(r?.body ?? ""));
+    return base(r);
+  };
+  const first = await transcribePages(opts, [{ key: key(30), strokes: page(26, 2) }]);
+  assert.equal(first.status, "ok", log.join("\n"));
+  const path = "Daily/2026-10-26.md";
+  io.write(path, io.read(path)!.replace("volere il Golden", "vedere il Golden"));
+  bodies.length = 0;
+  // more writing on the same page, a bit later
+  const more = page(26, 3);
+  const r = await transcribePages(opts, [{ key: key(30), strokes: more }]);
+  assert.equal(r.status, "ok", log.join("\n"));
+  assert.ok(log.some((l) => l.includes("Imparato dalle tue correzioni: «volere» → «vedere»")), log.join("\n"));
+  assert.ok(bodies.some((b) => b.includes("volere → vedere")), "not in the prompt");
+  const data = JSON.parse(io.read(".obsidian/plugins/neo-pen/data.json")!);
+  assert.equal(data.learned.volere.to, "vedere");
+});
+
+test("engine: image and pen movement disagree on a word → re-read enlarged; still unsure → highlighted", async () => {
+  for (const [said, expect] of [
+    ["vedere", /- \[ \] vedere il Golden Gate Bridge/],
+    ["?", /- \[ \] ==volere== il Golden Gate Bridge/],
+  ] as const) {
+    const { io } = vault();
+    const calls = { n: 0 };
+    const log: string[] = [];
+    const opts = options(io, answer(["[ ] volere il Golden Gate Bridge", "[ ] chiamare Marco"]), calls, log) as ReturnType<typeof options> & { inkReader?: unknown };
+    const base = opts.request;
+    let zoomImages = 0;
+    opts.request = async (r?: { body?: string }) => {
+      const body = String(r?.body ?? "");
+      if (body.includes("ZOOM CHECK")) {
+        zoomImages = (body.match(/"type":"image"/g) ?? []).length;
+        return { status: 200, text: JSON.stringify({ content: [{ type: "text", text: JSON.stringify({ answers: [{ i: 0, word: said }] }) }], usage: { input_tokens: 10, output_tokens: 5 } }) };
+      }
+      return base(r);
+    };
+    opts.inkReader = async () => ({ status: "ok", rows: [["vedere il Golden Gate Bridge"], ["chiamare Marco"]] });
+    const r = await transcribePages(opts as never, [{ key: key(30), strokes: page(26, 2) }]);
+    assert.equal(r.status, "ok", log.join("\n"));
+    assert.equal(zoomImages, 1, log.join("\n"));
+    const daily = io.read("Daily/2026-10-26.md")!;
+    assert.match(daily, expect, daily);
+    assert.match(daily, /- \[ \] chiamare Marco/);
+  }
+});

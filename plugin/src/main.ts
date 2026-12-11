@@ -140,6 +140,7 @@ export default class NeoPenPlugin extends Plugin {
         handwritingMax: this.settings.handwritingMax,
         handwritingLang: this.settings.handwritingLang,
         lineRows: (this.settings.lineRows = this.settings.lineRows ?? {}),
+        learned: (this.settings.learned = this.settings.learned ?? {}),
       }),
       (m) => this.log(m),
       (m) => new Notice(m, 8000),

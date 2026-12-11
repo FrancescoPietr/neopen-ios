@@ -6,6 +6,7 @@
 
 import { Stroke } from "../types";
 import { B, bounds, letterHeight } from "./ticks";
+import { wordFixes } from "./learn";
 
 /** Una riga da leggere: i tratti in ordine di scrittura, come [x, y, t, x, y, t, …] (t in millisecondi). */
 export interface InkRow {
@@ -138,4 +139,52 @@ export async function readInk(
   } finally {
     if (timer) clearTimeout(timer);
   }
+}
+
+/** Una parola dove Claude (dall'immagine) e il riconoscitore (dal movimento) leggono due parole simili ma diverse. */
+export interface InkDoubt {
+  /** Indice nella lista delle righe date. */
+  line: number;
+  /** Riga del riconoscitore (indice in `readings`). */
+  row: number;
+  word: string;
+  alt: string;
+}
+
+const lw = (t: string) => t.toLowerCase().split(/[^\p{L}\p{N}']+/u).filter(Boolean);
+
+/**
+ * I dubbi: per ogni riga trascritta, la riga del riconoscitore con più parole in comune; dove le due letture
+ * differiscono per una parola letta in un altro modo (stesse lettere a parte quelle che si somigliano), è un dubbio.
+ */
+export function findDoubts(lines: string[], readings: string[][], max = 4): InkDoubt[] {
+  const out: InkDoubt[] = [];
+  const tops = readings.map((alts) => alts[0] ?? "");
+  lines.forEach((line, li) => {
+    const words = new Set(lw(line));
+    if (!words.size) return;
+    let best = -1;
+    let score = 0;
+    tops.forEach((t, ri) => {
+      const common = lw(t).filter((w) => words.has(w)).length;
+      if (common > score) {
+        best = ri;
+        score = common;
+      }
+    });
+    if (best < 0) return;
+    for (const f of wordFixes(line, tops[best])) if (out.length < max && !out.some((d) => d.line === li && d.word === f.from)) out.push({ line: li, row: best, word: f.from, alt: f.to });
+  });
+  return out;
+}
+
+/** Evidenzia la parola nella riga (==parola==, come in Obsidian); null se non c'è. */
+export function markWord(line: string, word: string): string | null {
+  if (line.includes(`==${word}==`)) return line;
+  const esc = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const re = new RegExp(`(^|[^\\p{L}\\p{N}=])(${esc})(?=$|[^\\p{L}\\p{N}=])`, "u");
+  const m = re.exec(line);
+  if (!m) return null;
+  const at = m.index + m[1].length;
+  return `${line.slice(0, at)}==${m[2]}==${line.slice(at + m[2].length)}`;
 }

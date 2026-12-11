@@ -181,6 +181,7 @@ export async function transcribePages(opts: PhoneEngineOptions, pages: PhonePage
       handwritingMax: settings!.handwritingMax,
       handwritingLang: settings!.handwritingLang,
       lineRows: (settings!.lineRows = settings!.lineRows ?? {}),
+      learned: (settings!.learned = settings!.learned ?? {}),
       inkReader: opts.inkReader,
     }),
     log,

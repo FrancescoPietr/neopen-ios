@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { inkHint, inkPayload, inkRows, readInk } from "../plugin/src/transcribe/inkRows";
+import { findDoubts, inkHint, inkPayload, inkRows, markWord, readInk } from "../plugin/src/transcribe/inkRows";
 
 type S = { t: number; tip: number; color: number; pts: number[] };
 function word(t: number, x: number, y: number, n = 12): S {
@@ -53,4 +53,19 @@ test("lettore lento o che sbaglia: si va avanti senza", async () => {
   assert.equal(bad.error, "rotto");
   const none = await readInk(async () => ({ status: "ok", rows: [["x"]] }), [], { lang: "it" }, "");
   assert.deepEqual(none.rows, []);
+});
+
+
+test("dubbi: parola simile ma diversa tra immagine e movimento", () => {
+  const d = findDoubts(["volere il Golden Gate Bridge", "chiamare Marco"], [["chiamare Marco"], ["vedere il Golden Gate Bridge", "volere il Golden"]]);
+  assert.deepEqual(d, [{ line: 0, row: 1, word: "volere", alt: "vedere" }]);
+  // parole diverse del tutto o righe uguali: nessun dubbio
+  assert.deepEqual(findDoubts(["chiamare Marco"], [["chiamare Luca"]]), []);
+  assert.deepEqual(findDoubts(["chiamare Marco"], [["chiamare Marco"]]), []);
+});
+
+test("evidenziare una parola", () => {
+  assert.equal(markWord("volere il ponte", "volere"), "==volere== il ponte");
+  assert.equal(markWord("==volere== il ponte", "volere"), "==volere== il ponte");
+  assert.equal(markWord("svolere", "volere"), null);
 });

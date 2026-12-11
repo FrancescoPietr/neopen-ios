@@ -174,7 +174,8 @@ export function parseTaskLine(raw: string): Omit<VaultTask, "id" | "file" | "lin
   }
   const text = rest.trim();
   const labels = [...text.matchAll(/(?:^|\s)#([\p{L}\p{N}_\-/]+)/gu)].map((l) => l[1].toLowerCase());
-  const title = text.replace(/(?:^|\s)#[\p{L}\p{N}_\-/]+/gu, "").replace(/\s{2,}/g, " ").trim() || text;
+  // (le parole incerte evidenziate dalla trascrizione, ==così==, nel titolo senza segni)
+  const title = text.replace(/(?:^|\s)#[\p{L}\p{N}_\-/]+/gu, "").replace(/==([^=\n]+)==/g, "$1").replace(/\s{2,}/g, " ").trim() || text;
   return { indent, done, text, title, labels, date, time, end, priority, recurrence, doneDate, blockId, reminders };
 }
 

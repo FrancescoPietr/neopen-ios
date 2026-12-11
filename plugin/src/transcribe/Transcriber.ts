@@ -8,9 +8,11 @@ import { adoptPhoneTasks } from "../notes/phoneTasks";
 import { expandBounds, renderStrokesPng } from "../render/png";
 import { PageStore } from "../store/PageStore";
 import { PageKey, Stroke, pageId } from "../types";
-import { HandwritingRef, TranscribedLine, bangPriority, contextCheck, keepTags, normalizeTaskLine, parseLine, readLineTime, readRowEdit, readTickedTask, transcribeWithClaude } from "./claude";
+import { HandwritingRef, TranscribedLine, bangPriority, contextCheck, keepTags, normalizeTaskLine, parseLine, readLineTime, readRowEdit, readTickedTask, transcribeWithClaude, zoomCheck } from "./claude";
 import { planRowEdits } from "./rowEdits";
-import { InkReader, inkHint, inkRows, readInk } from "./inkRows";
+import { InkReader, findDoubts, inkHint, inkRows, markWord, readInk } from "./inkRows";
+import { replaceWord } from "./lookalike";
+import { Learned, correctedLine, learnedText, remember, wordFixes } from "./learn";
 import { findTaskBoxes, findTicks, letterHeight, taskLines, writtenRows } from "./ticks";
 import { svgToPngBase64 } from "../views/handwriting";
 import { alphabetScheme, resolveLang } from "./samples";
@@ -40,9 +42,11 @@ export interface TranscriberSettings {
   /** Lingua delle frasi di riferimento ("auto" = quella di Obsidian). */
   handwritingLang?: string;
   /** Dove sta sulla carta ogni riga trascritta (lo stesso oggetto delle impostazioni del plugin: si salva con loro). */
-  lineRows?: Record<string, { bid: string; text: string; y: number; x0: number; x1: number; inferred?: boolean; at?: number }[]>;
+  lineRows?: Record<string, { bid: string; text: string; y: number; x0: number; x1: number; inferred?: boolean; at?: number; fixed?: string }[]>;
   /** Lettura dai tratti (solo dall'app sul telefono, e solo se accesa): letture suggerite a Claude. */
   inkReader?: InkReader;
+  /** Le correzioni imparate dalle note (lo stesso oggetto delle impostazioni del plugin: si salva con loro). */
+  learned?: Learned;
 }
 
 /** Al massimo tanti campioni della calligrafia per chiamata (ognuno è un'immagine in più, anche se in cache). */
@@ -700,14 +704,110 @@ export class Transcriber {
   }
 
   /** La riga della nota che sta sulla carta all'altezza `y` (registrata quando è stata trascritta), se si sa. */
+  /** Parole frequenti più le correzioni imparate (per Claude). */
+  private vocabulary(s: TranscriberSettings): string {
+    const learnt = learnedText(s.learned);
+    return [s.vocabulary?.trim() ?? "", learnt].filter(Boolean).join("\n");
+  }
+
+  private lastLearn = 0;
+
+  /**
+   * Le correzioni fatte a mano nelle note (righe trascritte nelle ultime settimane): ogni parola letta male e
+   * corretta si impara. Una riga si guarda di nuovo solo se cambia ancora.
+   */
+  private async learnFromNotes(): Promise<void> {
+    const s = this.settings();
+    if (!s.learned || !s.lineRows || Date.now() - this.lastLearn < 60_000) return;
+    this.lastLearn = Date.now();
+    try {
+      const since = Date.now() - 21 * 24 * 3600_000;
+      const pages = Object.values(s.lineRows)
+        .filter((list) => list.some((r) => (r.at ?? 0) >= since))
+        .slice(-60);
+      const files = new Map<string, string>();
+      const learnt: { from: string; to: string }[] = [];
+      for (const list of pages) {
+        const byBid = new Map<string, typeof list>();
+        for (const r of list) if ((r.at ?? 0) >= since) byBid.set(r.bid, [...(byBid.get(r.bid) ?? []), r]);
+        for (const [bid, rows] of byBid) {
+          const note = this.router.noteOfBlock(bid);
+          if (!note) continue;
+          let content = files.get(note.file.path);
+          if (content === undefined) {
+            content = await this.app.vault.read(note.file);
+            files.set(note.file.path, content);
+          }
+          const lines = readBlock(content, bid).split("\n").map((l) => l.trim()).filter(Boolean);
+          for (const r of rows) {
+            const now = correctedLine(r.text, lines);
+            if (!now || now === r.fixed) continue;
+            r.fixed = now;
+            learnt.push(...remember(s.learned, wordFixes(r.text, now)));
+          }
+        }
+      }
+      if (learnt.length) this.log(`Imparato dalle tue correzioni: ${learnt.map((f) => `«${f.from}» → «${f.to}»`).join(", ")}.`);
+    } catch (e) {
+      this.log(`Correzioni non lette (${String((e as Error)?.message ?? e)}).`);
+    }
+  }
+
+  /** Le parole su cui immagine e movimento della penna non sono d'accordo: rilette ingrandite, o evidenziate. */
+  private async settleDoubts(
+    s: TranscriberSettings,
+    lines: TranscribedLine[],
+    ink: { rows: Stroke[][]; readings: string[][] },
+    strokes: Stroke[],
+    isNew: (st: Stroke) => boolean
+  ): Promise<void> {
+    const idx = lines.map((l, i) => (!l.text.trim() || /^\[\[drawing \d+\]\]$/.test(l.text.trim()) ? -1 : i)).filter((i) => i >= 0);
+    const doubts = findDoubts(idx.map((i) => lines[i].text), ink.readings);
+    if (!doubts.length) return;
+    const items: { pngBase64: string; word: string; alt: string; line: string }[] = [];
+    const usable: typeof doubts = [];
+    for (const d of doubts) {
+      const b = strokeBounds(ink.rows[d.row] ?? []);
+      if (!b) continue;
+      const png = renderStrokesPng(strokes, isNew, this.maxForce, expandBounds(b, { x: 1.5, top: 1.2, bottom: 1.2 }), undefined, undefined, [], 250_000);
+      if (!png) continue;
+      items.push({ pngBase64: png.base64, word: d.word, alt: d.alt, line: lines[idx[d.line]].text });
+      usable.push(d);
+    }
+    const zoom = items.length ? await zoomCheck({ apiKey: s.apiKey, apiBaseUrl: s.apiBaseUrl, model: s.model, items }) : { words: [], usage: { cost: 0 } };
+    if (zoom.usage.cost) this.onSpend(zoom.usage.cost);
+    const fixed: string[] = [];
+    const marked: string[] = [];
+    usable.forEach((d, k) => {
+      const l = lines[idx[d.line]];
+      const said = (zoom.words[k] ?? "").trim();
+      if (said && said.toLowerCase() === d.word.toLowerCase()) return;
+      if (said && said.toLowerCase() === d.alt.toLowerCase()) {
+        const next = replaceWord(l.text, d.word, d.alt);
+        if (next !== null) {
+          l.text = next;
+          fixed.push(`«${d.word}» → «${d.alt}»`);
+          return;
+        }
+      }
+      const next = markWord(l.text, d.word);
+      if (next !== null && next !== l.text) {
+        l.text = next;
+        marked.push(`«${d.word}» (o «${d.alt}»?)`);
+      }
+    });
+    if (fixed.length) this.log(`Riletto ingrandito: ${fixed.join(", ")}.`);
+    if (marked.length) this.log(`Parole incerte evidenziate nella nota: ${marked.join(", ")}.`);
+  }
+
   /** Messaggi della lettura dai tratti già scritti nel registro (una volta sola per tipo). */
   private inkSaid = new Set<string>();
 
   /** Il suggerimento della lettura dai tratti per questi tratti nuovi ("" se non c'è o non serve). */
-  private async inkHintFor(s: TranscriberSettings, fresh: Stroke[], visible: Stroke[], previousText: string): Promise<string> {
+  private async inkHintFor(s: TranscriberSettings, fresh: Stroke[], visible: Stroke[], previousText: string): Promise<{ hint: string; rows: Stroke[][]; readings: string[][] } | null> {
     try {
       const rows = inkRows(fresh, visible);
-      if (!rows.length || !s.inkReader) return "";
+      if (!rows.length || !s.inkReader) return null;
       const lang = { lang: resolveLang(s.handwritingLang), setting: s.handwritingLang };
       const r = await readInk(s.inkReader, rows, lang, previousText);
       const once = (k: string, m: string) => {
@@ -717,25 +817,25 @@ export class Transcriber {
       };
       if (r.status === "downloading") {
         once("dl", "Lettura dai tratti: sto scaricando il modello della lingua (una volta sola); per ora leggo solo l'immagine.");
-        return "";
+        return null;
       }
       if (r.status === "unsupported") {
         once("lang", `Lettura dai tratti: la lingua «${lang.setting ?? lang.lang}» non è disponibile; leggo solo l'immagine.`);
-        return "";
+        return null;
       }
       if (r.status === "error") {
         this.log(`Lettura dai tratti non riuscita (${r.error ?? "errore"}): leggo solo l'immagine.`);
-        return "";
+        return null;
       }
       const text = inkHint(r.rows);
       if (text) {
         const first = r.rows.filter((a) => a.length).map((a) => a[0]);
         this.log(`Lettura dai tratti: ${first.length} ${first.length === 1 ? "riga" : "righe"} (${first.slice(0, 3).map((t) => `«${t}»`).join(", ")}${first.length > 3 ? ", …" : ""}).`);
       }
-      return text;
+      return { hint: text, rows, readings: r.rows };
     } catch (e) {
       this.log(`Lettura dai tratti non riuscita (${String((e as Error)?.message ?? e)}): leggo solo l'immagine.`);
-      return "";
+      return null;
     }
   }
 
@@ -817,7 +917,7 @@ export class Transcriber {
           pngBase64: png.base64,
           lines: knownLine ? [knownLine.text] : lines.map((l) => l.text),
           today: `${today} (${new Date(`${today}T12:00:00`).toLocaleDateString("it-IT", { weekday: "long" })})`,
-          vocabulary: s.vocabulary,
+          vocabulary: this.vocabulary(s),
         });
         this.onSpend(r.cost);
         if (knownLine && (r.line || r.remove)) r.n = 1;
@@ -955,6 +1055,7 @@ export class Transcriber {
       return;
     }
 
+    await this.learnFromNotes();
     if (mode === "all") await this.store.clearTranscribed(key);
     const page = await this.store.load(key);
     let toDo = page.strokes.filter((st) => !st.tx && st.tip !== 1 && st.pts.length >= 3);
@@ -1134,7 +1235,8 @@ export class Transcriber {
         ? ` This page continues the previous note: page_title must be empty; write EVERY twice-underlined title as "== title" in lines, in order from top to bottom${report.doubles.some((d) => d.top) ? ` (the first one is the short line at the very top of the page, above everything else)` : ""}.`
         : "");
     // lettura dai tratti (telefono): le letture del riconoscitore come suggerimento; senza, tutto come prima
-    if (s.inkReader) hint += await this.inkHintFor(s, toDo.filter((st) => !gone.has(st) && !struck.has(st) && !tickSet.has(st) && !arrows.some((a) => a.stroke === st)), visible, previousText || previousPageText);
+    const inkRead = s.inkReader ? await this.inkHintFor(s, toDo.filter((st) => !gone.has(st) && !struck.has(st) && !tickSet.has(st) && !arrows.some((a) => a.stroke === st)), visible, previousText || previousPageText) : null;
+    if (inkRead) hint += inkRead.hint;
     const titles = routed ? this.router.segmentTitles(key) : [];
     const knownTags = [...new Set([...this.router.knownTags(), ...SAMPLE_TAGS])];
     const references = await this.references();
@@ -1146,7 +1248,7 @@ export class Transcriber {
       hasContext,
       today,
       previousText,
-      vocabulary: s.vocabulary,
+      vocabulary: this.vocabulary(s),
       quality: s.quality,
       // la parte alta della pagina è nell'immagine? (serve per riconoscere tag e titolo)
       includesTop,
@@ -1259,7 +1361,7 @@ export class Transcriber {
         hasContext,
         today,
         previousText,
-        vocabulary: s.vocabulary,
+        vocabulary: this.vocabulary(s),
         quality: s.quality,
         includesTop,
         previousPageText,
@@ -1442,13 +1544,23 @@ export class Transcriber {
       const idx = result.lines.map((l, i) => (!l.text.trim() || /^\[\[drawing \d+\]\]$/.test(l.text.trim()) ? -1 : i)).filter((i) => i >= 0);
       if (idx.length) {
         try {
-          const chk = await contextCheck({ apiKey: s.apiKey, apiBaseUrl: s.apiBaseUrl, model: s.model, lines: idx.map((i) => result.lines[i].text), context: previousText, vocabulary: s.vocabulary });
+          const chk = await contextCheck({ apiKey: s.apiKey, apiBaseUrl: s.apiBaseUrl, model: s.model, lines: idx.map((i) => result.lines[i].text), context: previousText, vocabulary: this.vocabulary(s) });
           idx.forEach((li, k) => (result.lines[li].text = chk.lines[k] ?? result.lines[li].text));
           if (chk.usage.cost) this.onSpend(chk.usage.cost);
           if (chk.fixes.length) this.log(`Riletto col senso della frase: ${chk.fixes.map((f) => `«${f.from}» → «${f.to}»`).join(", ")}.`);
         } catch {
           /* la seconda occhiata è solo un aiuto: senza, resta la prima lettura */
         }
+      }
+    }
+
+    // dubbi tra immagine e movimento della penna ("volere" o "vedere"?): si riguarda la riga ingrandita; se resta il
+    // dubbio, la parola si evidenzia nella nota (==parola==) così la vedi e la correggi (e la correzione s'impara)
+    if (inkRead?.readings.length && !SAMPLE_TAGS.includes(result.page_tag)) {
+      try {
+        await this.settleDoubts(s, result.lines, inkRead, page.strokes.filter((st) => !gone.has(st)), (st) => newSet.has(st.t));
+      } catch (e) {
+        this.log(`Dubbi non riletti (${String((e as Error)?.message ?? e)}).`);
       }
     }
 
