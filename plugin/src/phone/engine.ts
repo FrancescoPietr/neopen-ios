@@ -16,6 +16,7 @@ import { Transcriber } from "../transcribe/Transcriber";
 import { PageKey, Stroke, pageId } from "../types";
 import { renderStrokesPng } from "../render/png";
 import { SAMPLE_LANGS, SCHEME_HOW, SampleLang, resolveLang, schemeSections } from "../transcribe/samples";
+import type { InkReader } from "../transcribe/inkRows";
 
 export const SETTINGS_PATH = ".obsidian/plugins/neo-pen/data.json";
 const LEASE_PATH = "NeoPen/_turno.json";
@@ -30,6 +31,8 @@ export interface PhoneEngineOptions {
   log: (m: string) => void;
   /** Chi trascrive, per il turno (diverso da quello di Obsidian). */
   deviceId: string;
+  /** Lettura dai tratti (riconoscitore della scrittura del telefono): se manca si legge solo l'immagine. */
+  inkReader?: InkReader;
 }
 
 export interface PhonePage {
@@ -178,6 +181,7 @@ export async function transcribePages(opts: PhoneEngineOptions, pages: PhonePage
       handwritingMax: settings!.handwritingMax,
       handwritingLang: settings!.handwritingLang,
       lineRows: (settings!.lineRows = settings!.lineRows ?? {}),
+      inkReader: opts.inkReader,
     }),
     log,
     (m) => log(m.replace(/^Neo Pen:\s*/, "")),

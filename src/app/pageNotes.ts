@@ -15,6 +15,8 @@ import { fillTemplate } from "../core/penInbox";
 import { PageStore } from "../core/store";
 import { agenda } from "./agenda";
 import { alerts } from "./alerts";
+import { inkEnabled, inkReader } from "./inkReader";
+import type { InkReader } from "../../plugin/src/transcribe/inkRows";
 import { refreshOutputs } from "./outputs";
 
 interface EnginePage {
@@ -41,6 +43,7 @@ interface EngineModule {
       log: (m: string) => void;
       request: (r: HttpRequest) => Promise<HttpResponse>;
       templater?: (content: string, file: { basename: string; path: string }) => string;
+      inkReader?: InkReader;
     },
     pages: EnginePage[]
   ): Promise<EngineResult>;
@@ -354,6 +357,9 @@ export class PageNotes {
         },
         request: backgroundRequest,
         templater: (content, file) => fillTemplate(content, /^\d{4}-\d{2}-\d{2}$/.test(file.basename) ? file.basename : new Date().toLocaleDateString("sv-SE"), file.basename),
+
+        // lettura dai tratti (Impostazioni → Trascrizione): spenta o non disponibile = solo l'immagine, come prima
+        inkReader: inkEnabled() ? inkReader : undefined,
       },
       pages
     );

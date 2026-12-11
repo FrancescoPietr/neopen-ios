@@ -10,6 +10,7 @@ import { PageStore } from "../store/PageStore";
 import { PageKey, Stroke, pageId } from "../types";
 import { HandwritingRef, TranscribedLine, bangPriority, contextCheck, keepTags, normalizeTaskLine, parseLine, readLineTime, readRowEdit, readTickedTask, transcribeWithClaude } from "./claude";
 import { planRowEdits } from "./rowEdits";
+import { InkReader, inkHint, inkRows, readInk } from "./inkRows";
 import { findTaskBoxes, findTicks, letterHeight, taskLines, writtenRows } from "./ticks";
 import { svgToPngBase64 } from "../views/handwriting";
 import { alphabetScheme, resolveLang } from "./samples";
@@ -40,6 +41,8 @@ export interface TranscriberSettings {
   handwritingLang?: string;
   /** Dove sta sulla carta ogni riga trascritta (lo stesso oggetto delle impostazioni del plugin: si salva con loro). */
   lineRows?: Record<string, { bid: string; text: string; y: number; x0: number; x1: number; inferred?: boolean; at?: number }[]>;
+  /** Lettura dai tratti (solo dall'app sul telefono, e solo se accesa): letture suggerite a Claude. */
+  inkReader?: InkReader;
 }
 
 /** Al massimo tanti campioni della calligrafia per chiamata (ognuno è un'immagine in più, anche se in cache). */
@@ -697,6 +700,45 @@ export class Transcriber {
   }
 
   /** La riga della nota che sta sulla carta all'altezza `y` (registrata quando è stata trascritta), se si sa. */
+  /** Messaggi della lettura dai tratti già scritti nel registro (una volta sola per tipo). */
+  private inkSaid = new Set<string>();
+
+  /** Il suggerimento della lettura dai tratti per questi tratti nuovi ("" se non c'è o non serve). */
+  private async inkHintFor(s: TranscriberSettings, fresh: Stroke[], visible: Stroke[], previousText: string): Promise<string> {
+    try {
+      const rows = inkRows(fresh, visible);
+      if (!rows.length || !s.inkReader) return "";
+      const lang = { lang: resolveLang(s.handwritingLang), setting: s.handwritingLang };
+      const r = await readInk(s.inkReader, rows, lang, previousText);
+      const once = (k: string, m: string) => {
+        if (this.inkSaid.has(k)) return;
+        this.inkSaid.add(k);
+        this.log(m);
+      };
+      if (r.status === "downloading") {
+        once("dl", "Lettura dai tratti: sto scaricando il modello della lingua (una volta sola); per ora leggo solo l'immagine.");
+        return "";
+      }
+      if (r.status === "unsupported") {
+        once("lang", `Lettura dai tratti: la lingua «${lang.setting ?? lang.lang}» non è disponibile; leggo solo l'immagine.`);
+        return "";
+      }
+      if (r.status === "error") {
+        this.log(`Lettura dai tratti non riuscita (${r.error ?? "errore"}): leggo solo l'immagine.`);
+        return "";
+      }
+      const text = inkHint(r.rows);
+      if (text) {
+        const first = r.rows.filter((a) => a.length).map((a) => a[0]);
+        this.log(`Lettura dai tratti: ${first.length} ${first.length === 1 ? "riga" : "righe"} (${first.slice(0, 3).map((t) => `«${t}»`).join(", ")}${first.length > 3 ? ", …" : ""}).`);
+      }
+      return text;
+    } catch (e) {
+      this.log(`Lettura dai tratti non riuscita (${String((e as Error)?.message ?? e)}): leggo solo l'immagine.`);
+      return "";
+    }
+  }
+
   private rowAt(pid: string, y: number, x0: number, x1: number, H: number) {
     const list = this.settings().lineRows?.[pid] ?? [];
     return list
@@ -1091,6 +1133,8 @@ export class Transcriber {
       (cont
         ? ` This page continues the previous note: page_title must be empty; write EVERY twice-underlined title as "== title" in lines, in order from top to bottom${report.doubles.some((d) => d.top) ? ` (the first one is the short line at the very top of the page, above everything else)` : ""}.`
         : "");
+    // lettura dai tratti (telefono): le letture del riconoscitore come suggerimento; senza, tutto come prima
+    if (s.inkReader) hint += await this.inkHintFor(s, toDo.filter((st) => !gone.has(st) && !struck.has(st) && !tickSet.has(st) && !arrows.some((a) => a.stroke === st)), visible, previousText || previousPageText);
     const titles = routed ? this.router.segmentTitles(key) : [];
     const knownTags = [...new Set([...this.router.knownTags(), ...SAMPLE_TAGS])];
     const references = await this.references();

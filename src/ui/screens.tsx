@@ -1,4 +1,5 @@
 // Screens (UI in Italian: the app is for Francesco).
+import { inkAvailable, warmInk } from "../app/inkReader";
 import * as Clipboard from "expo-clipboard";
 import * as Sharing from "expo-sharing";
 import { useMemo, useState, useSyncExternalStore } from "react";
@@ -698,6 +699,26 @@ export function SettingsScreen() {
         }
       >
         <Toggle label="Pagine → note di Obsidian" value={st.pageNotes} onChange={(v) => model.update({ pageNotes: v })} />
+      </Section>
+
+      <Section
+        title="Lettura dai tratti"
+        footer={
+          inkAvailable()
+            ? "Oltre all'immagine della pagina, il telefono legge la scrittura dal movimento della penna (sul telefono, senza internet) e passa a Claude le parole possibili: " +
+              "aiuta con le lettere che si somigliano. Decide sempre l'immagine. La prima volta scarica il modello della lingua (circa 20 MB). " +
+              "Se qualcosa non va, spegnila: la trascrizione torna esattamente com'era prima."
+            : "Non disponibile in questa versione dell'app."
+        }
+      >
+        <Toggle
+          label="Lettura dai tratti"
+          value={inkAvailable() && st.inkReading !== false}
+          onChange={(v) => {
+            model.update({ inkReading: v });
+            if (v) setTimeout(warmInk, 0);
+          }}
+        />
       </Section>
 
       <PenCalendar value={st.penCalendars} />

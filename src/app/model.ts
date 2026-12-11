@@ -47,6 +47,8 @@ export interface Settings {
   notebookNames?: Record<string, string>;
   /** Where the addresses of the events open: Apple Maps (default) or Google Maps. */
   mapsApp?: "apple" | "google";
+  /** Lettura dai tratti (riconoscitore della scrittura del telefono come aiuto a Claude). Di base accesa; spenta = come prima. */
+  inkReading?: boolean;
   penInfo?: { autoPowerOn: boolean; offlineData: boolean; capPowerOff?: boolean; battery: number; autoShutdown: number; at: number };
 }
 

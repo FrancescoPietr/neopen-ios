@@ -384,3 +384,56 @@ test("engine: a word read letter by letter but meaningless in the sentence is fi
   assert.match(daily, /- \[ \] chiamare Marco/);
   assert.ok(log.some((l) => l.includes("«volere» → «vedere»")), log.join("\n"));
 });
+
+test("engine: the stroke reading reaches Claude as a hint; when it fails, the page is transcribed as before", async () => {
+  // readings arrive in the prompt
+  {
+    const { io } = vault();
+    const calls = { n: 0 };
+    const log: string[] = [];
+    const bodies: string[] = [];
+    const opts = options(io, answer(["[ ] vedere il Golden Gate Bridge", "[ ] chiamare Marco"]), calls, log) as ReturnType<typeof options> & { inkReader?: unknown };
+    const base = opts.request;
+    opts.request = async (r?: { body?: string }) => {
+      bodies.push(String(r?.body ?? ""));
+      return base(r);
+    };
+    const seen: { rows: number; lang: string }[] = [];
+    opts.inkReader = async (rows: { strokes: number[][] }[], lang: { lang: string }) => {
+      seen.push({ rows: rows.length, lang: lang.lang });
+      return { status: "ok", rows: [["vedere il Golden Gate Bridge", "volere il Golden Gate Bridge"], ["chiamare Marco"]] };
+    };
+    const r = await transcribePages(opts as never, [{ key: key(30), strokes: page(26, 2) }]);
+    assert.equal(r.status, "ok", log.join("\n"));
+    assert.equal(seen[0]?.rows, 2);
+    const main = bodies.find((b) => b.includes("STROKE RECOGNIZER"));
+    assert.ok(main, "hint missing");
+    assert.ok(main!.includes("vedere il Golden Gate Bridge | volere il Golden Gate Bridge"));
+    assert.ok(log.some((l) => l.startsWith("Lettura dai tratti: 2 righe")), log.join("\n"));
+    assert.match(io.read("Daily/2026-10-26.md")!, /- \[ \] vedere il Golden Gate Bridge/);
+  }
+  // reader broken, or model still downloading: same transcription, no hint
+  for (const reader of [
+    async () => {
+      throw new Error("modulo rotto");
+    },
+    async () => ({ status: "downloading", rows: [] }),
+  ]) {
+    const { io } = vault();
+    const calls = { n: 0 };
+    const log: string[] = [];
+    const bodies: string[] = [];
+    const opts = options(io, answer(["[ ] chiamare Marco"]), calls, log) as ReturnType<typeof options> & { inkReader?: unknown };
+    const base = opts.request;
+    opts.request = async (r?: { body?: string }) => {
+      bodies.push(String(r?.body ?? ""));
+      return base(r);
+    };
+    opts.inkReader = reader;
+    const r = await transcribePages(opts as never, [{ key: key(30), strokes: page(26, 1) }]);
+    assert.equal(r.status, "ok", log.join("\n"));
+    assert.ok(!bodies.some((b) => b.includes("STROKE RECOGNIZER")));
+    assert.ok(log.some((l) => /Lettura dai tratti/.test(l)), log.join("\n"));
+    assert.match(io.read("Daily/2026-10-26.md")!, /- \[ \] chiamare Marco/);
+  }
+});

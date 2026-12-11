@@ -17,6 +17,7 @@ import { C, useAgenda } from "./src/ui/agenda/common";
 import { EventSheet, QuickAddSheet, TaskEditor } from "./src/ui/agenda/sheets";
 import { TasksScreen } from "./src/ui/agenda/tasks";
 import { HomeScreen, LogScreen, SettingsScreen } from "./src/ui/screens";
+import { warmInk } from "./src/app/inkReader";
 
 type Tab = "tasks" | "calendar" | "pen";
 type PenScreen = "home" | "settings" | "log" | "look" | "alerts";
@@ -104,6 +105,11 @@ export default function App() {
   // la prima volta: cosa fa l'app e come prepararla (si può rivedere da Impostazioni)
   const [intro, setIntro] = useState(() => !onboarding.done());
   useEffect(() => onboarding.subscribe(() => setIntro(true)), []);
+  // lettura dai tratti: il modello della lingua si scarica in anticipo (una volta sola), poco dopo l'avvio
+  useEffect(() => {
+    const t = setTimeout(warmInk, 5000);
+    return () => clearTimeout(t);
+  }, []);
   if (intro) {
     return (
       <SafeAreaProvider>
