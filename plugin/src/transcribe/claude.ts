@@ -170,6 +170,10 @@ const SCHEMA = {
  * Istruzioni FISSE (uguali in ogni chiamata), in inglese perché costano circa la metà dei token
  * dell'italiano: la trascrizione resta nella lingua in cui hai scritto. Vanno nel "system" con la cache.
  */
+/** Solo con «Schemi come diagrammi» acceso: uno schema con #diagramma accanto diventa Mermaid (altrimenti resta un disegno). */
+const DIAGRAM_RULES = `ON IN THE AUTHOR'S SETTINGS:
+DIAGRAM AS MERMAID: ONLY when a black #diagramma, #diagram or #mermaid tag is written next to or just above a diagram made of words in boxes, circles or plain words joined by lines or arrows (a flowchart, a mind map, a tree), transcribe that diagram as Mermaid instead of as a drawing: one entry in lines, at its place in reading order, "\`\`\`mermaid\\nflowchart TD\\n  A[first box] --> B[second box]\\n...\\n\`\`\`" (flowchart LR when it grows left to right; mindmap for a mind map; arrows as drawn, plain lines as ---; words on an arrow as -->|word|), with its line_boxes entry around the whole diagram; do not add it to drawings and keep the tag in tags. Without one of those tags a diagram is a drawing, as usual.`;
+
 const SYSTEM_RULES = `You transcribe handwritten notebook pages captured by a smartpen. The writing is mostly Italian (sometimes other languages), often small, fast cursive. Transcribe in the language it was written in. Keep the author's words; fix only obvious illegibility; a truly illegible word becomes […].
 
 INK: GRAY ink was already transcribed: use it only as context, never transcribe it. Transcribe only BLACK ink. If there is no gray ink, transcribe everything. RED lines are new strike-throughs measured from the pen strokes (see STRIKE-THROUGHS): never transcribe them, and never transcribe the words they cross. BLUE lines with numbered blue circles are reply arrows measured from the pen strokes (see replies): never transcribe them.
@@ -186,7 +190,6 @@ line_boxes: one entry per entry of lines, in the same order and the same count: 
 - TITLE TAGS: a #tag written NEXT TO a twice-underlined title (same line, before or after it) or just ABOVE it is that note's template, even when it is squeezed very close to the end of the text above. It belongs to the title BELOW or BESIDE it, never to the text above it. Append it to the title line ("== Riunione con Marco #riunione"), or put it in page_tag for the page title. Never write it as a line of its own, and never at the end of another line.
 - heading: a line written all in CAPITALS, standing alone like a section header (not underlined): "# " + text.
 - MATH: a mathematical formula or equation (fractions, powers, roots, sums, integrals, Greek letters, subscripts, matrices) is written in LaTeX: inside a sentence as $...$; a formula standing alone on its row as one entry "$$ ... $$". Numbers, times, dates, prices and simple arithmetic inside a sentence ("2+2", "15:00", "3 x 2 €") stay plain text.
-- DIAGRAM AS MERMAID: ONLY when a black #diagramma, #diagram or #mermaid tag is written next to or just above a diagram made of words in boxes, circles or plain words joined by lines or arrows (a flowchart, a mind map, a tree), transcribe that diagram as Mermaid instead of as a drawing: one entry in lines, at its place in reading order, "\`\`\`mermaid\\nflowchart TD\\n  A[first box] --> B[second box]\\n...\\n\`\`\`" (flowchart LR when it grows left to right; mindmap for a mind map; arrows as drawn, plain lines as ---; words on an arrow as -->|word|), with its line_boxes entry around the whole diagram; do not add it to drawings and keep the tag in tags. Without one of those tags a diagram is a drawing, as usual.
 - task = line starting with a hand-drawn box: "[ ] text", or "[x] text" if the box is ticked or crossed. Do not write the box itself. Time in the task ("alle 15", "15:30", "ore 9"): "[ ] 15:00 text", with the time removed from the text. Time range ("14:00 - 14:30", "dalle 9 alle 11", "alle 9 fino alle 11"): "[ ] 09:00-11:00 text", with the range removed from the text. Date or day in the task ("domani", "venerdì", "17/10"): keep it in the text and append " @YYYY-MM-DD", computed from today's date. Exclamation marks written before or after a task ("!", "!!", "!!!") are its priority: copy them exactly as written, with how many there are.
 - a task can continue on the next lines: a line WITHOUT a box that starts indented, aligned with the text of the task above (the box space on the left left empty), is part of that task. Join it into the same task string (one entry in lines), with its time/date if it contains one. If the first black line continues the last GRAY task this way, set continues_last_line true.
 continues_last_line: true if the first black text is on the SAME line as the last gray line and continues it (transcribe only the black part, e.g. ", funziona bene"), or, when you are given the end of the previous page, if the first line continues the sentence left unfinished there. Otherwise false.
@@ -397,6 +400,8 @@ export async function transcribeWithClaude(opts: {
   references?: HandwritingRef[];
   /** Lo schema delle pagine campione (con le frasi della lingua di chi scrive). */
   scheme?: string;
+  /** «Schemi come diagrammi»: uno schema con #diagramma accanto diventa Mermaid. Spento = sempre un disegno. */
+  diagrams?: boolean;
 }): Promise<Transcription & { usage: Usage; raw: string; userText: string }> {
   const tc = thinkingConfig(opts.model, opts.quality ?? "economica");
   let userText = "";
@@ -419,7 +424,7 @@ export async function transcribeWithClaude(opts: {
   const body: Record<string, unknown> = {
     model: opts.model,
     max_tokens: 4000,
-    system: [{ type: "text", text: SYSTEM_RULES, cache_control: { type: "ephemeral" } }],
+    system: [{ type: "text", text: SYSTEM_RULES, cache_control: { type: "ephemeral" } }, ...(opts.diagrams ? [{ type: "text", text: DIAGRAM_RULES }] : [])],
     messages: [
       {
         role: "user",

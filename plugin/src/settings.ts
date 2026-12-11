@@ -135,6 +135,8 @@ export interface NeoPenSettings {
    * cambia proprio quella riga della nota.
    */
   lineRows?: Record<string, { bid: string; text: string; y: number; x0: number; x1: number; inferred?: boolean; at?: number; fixed?: string }[]>;
+  /** Schemi con #diagramma accanto → diagrammi Mermaid. Di base spento: gli schemi restano disegni (come uno sketchbook). */
+  diagramsAsMermaid?: boolean;
   /** Parole lette male e corrette da te nelle note (imparate: la prossima trascrizione le sa). */
   learned?: Record<string, { to: string; n: number; at: number }>;
   /**
@@ -862,6 +864,18 @@ export class NeoPenSettingTab extends PluginSettingTab {
             await save();
           });
       });
+
+    new Setting(containerEl)
+      .setName("Schemi come diagrammi")
+      .setDesc(
+        "Spento: schemi e mappe restano disegni, come su uno sketchbook. Acceso: uno schema con #diagramma (o #diagram, #mermaid) scritto accanto diventa un diagramma Mermaid ordinato e modificabile; senza il tag resta comunque un disegno. Vale anche per il telefono."
+      )
+      .addToggle((t) =>
+        t.setValue(!!s.diagramsAsMermaid).onChange(async (v) => {
+          s.diagramsAsMermaid = v;
+          await save();
+        })
+      );
 
     new Setting(containerEl)
       .setName("Indirizzo del servizio (avanzato)")

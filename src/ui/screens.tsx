@@ -8,7 +8,7 @@ import { Dot, Glyph, HandFrame, HandLine, HandSwitch, PageHeader, PaintPatch, Pr
 import { T, themed } from "./theme/theme";
 import { agenda } from "../app/agenda";
 import { model, Snapshot } from "../app/model";
-import { handwriting, HandwritingInfo } from "../app/pageNotes";
+import { handwriting, HandwritingInfo, transcription } from "../app/pageNotes";
 import { onboarding } from "./onboarding";
 import { notebookId, notebookLabel, pageId } from "../core/models";
 
@@ -240,6 +240,38 @@ export function HomeScreen({ go }: { go: (screen: "settings" | "log" | "look" | 
 }
 
 /** I taccuini che hai usato (dalle pagine sul telefono), ognuno col suo nome: toccandolo lo rinomini. */
+/** Schemi come diagrammi (impostazione del plugin nel vault: vale anche per Obsidian). */
+function DiagramsChoice() {
+  const [opt, setOpt] = useState(() => transcription.options());
+  const [err, setErr] = useState("");
+  return (
+    <Section
+      title="Schemi e mappe"
+      footer={
+        opt
+          ? "Spento: schemi e mappe restano disegni, come su uno sketchbook. Acceso: uno schema con #diagramma scritto accanto diventa un diagramma ordinato e modificabile (Mermaid); senza il tag resta comunque un disegno. Vale anche per Obsidian."
+          : "Scegli prima la cartella del vault (qui sotto): l'impostazione sta nel plugin Neo Pen."
+      }
+    >
+      <Toggle
+        label="Schemi come diagrammi"
+        value={!!opt?.diagrams}
+        onChange={(v) => {
+          if (!opt) return;
+          try {
+            transcription.set({ diagrams: v });
+            setOpt({ ...opt, diagrams: v });
+            setErr("");
+          } catch (e) {
+            setErr(String((e as Error)?.message ?? e));
+          }
+        }}
+      />
+      {err ? <Row label={err} color={C.red} /> : null}
+    </Section>
+  );
+}
+
 /** Anteprima mentre scrivi: le ultime righe lette dal telefono dal movimento della penna (Lettura dai tratti). */
 function LivePreview() {
   const [live, setLive] = useState<{ page: string; rows: string[] } | null>(null);
@@ -767,6 +799,8 @@ export function SettingsScreen() {
           }}
         />
       </Section>
+
+      <DiagramsChoice />
 
       <PenCalendar value={st.penCalendars} />
 

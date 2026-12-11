@@ -93,6 +93,26 @@ export const notebooks = {
   },
 };
 
+interface OptionsEngine {
+  transcriptionOptions(io: VaultIO): { diagrams: boolean } | null;
+  setTranscriptionOptions(io: VaultIO, patch: { diagrams?: boolean }): void;
+}
+
+/** Opzioni della trascrizione nelle impostazioni del plugin nel vault (valgono per telefono e Obsidian). */
+export const transcription = {
+  options(): { diagrams: boolean } | null {
+    if (!NeoPenBle.vaultFolderName()) return null;
+    try {
+      return (engine as unknown as OptionsEngine).transcriptionOptions(new NativeVaultIO());
+    } catch {
+      return null;
+    }
+  },
+  set(patch: { diagrams?: boolean }): void {
+    (engine as unknown as OptionsEngine).setTranscriptionOptions(new NativeVaultIO(), patch);
+  },
+};
+
 /** I campioni della calligrafia, letti e cambiati nel vault come fa il plugin (le stesse impostazioni di Obsidian). */
 export const handwriting = {
   info(): HandwritingInfo | null {

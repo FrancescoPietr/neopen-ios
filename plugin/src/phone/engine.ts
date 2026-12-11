@@ -182,6 +182,7 @@ export async function transcribePages(opts: PhoneEngineOptions, pages: PhonePage
       handwritingLang: settings!.handwritingLang,
       lineRows: (settings!.lineRows = settings!.lineRows ?? {}),
       learned: (settings!.learned = settings!.learned ?? {}),
+      diagrams: !!settings!.diagramsAsMermaid,
       inkReader: opts.inkReader,
     }),
     log,
@@ -286,6 +287,18 @@ export function setHandwriting(io: VaultIO, patch: { enabled?: boolean; max?: nu
   if (patch.enabled !== undefined) p.handwritingEnabled = patch.enabled;
   if (patch.max !== undefined) p.handwritingMax = Math.max(1, Math.min(6, Math.round(patch.max)));
   if (patch.lang !== undefined) p.handwritingLang = patch.lang;
+  patchSettings(io, p);
+}
+
+/** Opzioni della trascrizione che si cambiano anche dall'app (le stesse di Impostazioni → Neo Pen in Obsidian). */
+export function transcriptionOptions(io: VaultIO): { diagrams: boolean } | null {
+  const s = readSettings(io);
+  return s ? { diagrams: !!s.diagramsAsMermaid } : null;
+}
+
+export function setTranscriptionOptions(io: VaultIO, patch: { diagrams?: boolean }): void {
+  const p: Partial<NeoPenSettings> = {};
+  if (patch.diagrams !== undefined) p.diagramsAsMermaid = patch.diagrams;
   patchSettings(io, p);
 }
 

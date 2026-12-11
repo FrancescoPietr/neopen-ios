@@ -45,6 +45,8 @@ export interface TranscriberSettings {
   lineRows?: Record<string, { bid: string; text: string; y: number; x0: number; x1: number; inferred?: boolean; at?: number; fixed?: string }[]>;
   /** Lettura dai tratti (solo dall'app sul telefono, e solo se accesa): letture suggerite a Claude. */
   inkReader?: InkReader;
+  /** «Schemi come diagrammi» (Mermaid con #diagramma accanto). Spento = gli schemi restano disegni. */
+  diagrams?: boolean;
   /** Le correzioni imparate dalle note (lo stesso oggetto delle impostazioni del plugin: si salva con loro). */
   learned?: Learned;
 }
@@ -1242,6 +1244,7 @@ export class Transcriber {
     const references = await this.references();
     let result = await transcribeWithClaude({
       apiKey: s.apiKey,
+      diagrams: !!s.diagrams,
       apiBaseUrl: s.apiBaseUrl,
       model: s.model,
       pngBase64: png.base64,
@@ -1355,6 +1358,7 @@ export class Transcriber {
       const first = result;
       result = await transcribeWithClaude({
         apiKey: s.apiKey,
+        diagrams: !!s.diagrams,
         apiBaseUrl: s.apiBaseUrl,
         model: s.model,
         pngBase64: png.base64,

@@ -506,3 +506,23 @@ test("engine: a diagram tagged #diagramma comes as Mermaid and a formula as LaTe
   assert.ok(daily.includes("$$ E = mc^2 $$"), daily);
   assert.match(daily, /- \[ \] chiamare Marco/);
 });
+
+test("engine: diagrams become Mermaid only with the switch on (off = sketches stay drawings)", async () => {
+  for (const on of [false, true]) {
+    const { io } = vault();
+    const p = ".obsidian/plugins/neo-pen/data.json";
+    if (on) io.write(p, JSON.stringify({ ...JSON.parse(io.read(p)!), diagramsAsMermaid: true }));
+    const calls = { n: 0 };
+    const log: string[] = [];
+    const bodies: string[] = [];
+    const opts = options(io, answer(["[ ] chiamare Marco"]), calls, log);
+    const base = opts.request;
+    opts.request = async (r?: { body?: string }) => {
+      bodies.push(String(r?.body ?? ""));
+      return base(r);
+    };
+    assert.equal((await transcribePages(opts, [{ key: key(30), strokes: page(26, 1) }])).status, "ok", log.join("\n"));
+    const main = bodies.find((b) => b.includes("You transcribe handwritten"))!;
+    assert.equal(main.includes("DIAGRAM AS MERMAID"), on);
+  }
+});
