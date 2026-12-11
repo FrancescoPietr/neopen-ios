@@ -492,3 +492,17 @@ test("engine: image and pen movement disagree on a word → re-read enlarged; st
     assert.match(daily, /- \[ \] chiamare Marco/);
   }
 });
+
+test("engine: a diagram tagged #diagramma comes as Mermaid and a formula as LaTeX, intact in the note", async () => {
+  const { io } = vault();
+  const calls = { n: 0 };
+  const log: string[] = [];
+  const mermaid = "```mermaid\nflowchart TD\n  A[Idea] --> B[Prova]\n  B -->|ok| C[Lancio]\n```";
+  const opts = options(io, answer(["[ ] studiare $$ E = mc^2 $$", mermaid, "[ ] chiamare Marco"]), calls, log);
+  const r = await transcribePages(opts, [{ key: key(30), strokes: page(26, 3) }]);
+  assert.equal(r.status, "ok", log.join("\n"));
+  const daily = io.read("Daily/2026-10-26.md")!;
+  assert.ok(daily.includes(mermaid), daily);
+  assert.ok(daily.includes("$$ E = mc^2 $$"), daily);
+  assert.match(daily, /- \[ \] chiamare Marco/);
+});

@@ -1,8 +1,8 @@
 // Screens (UI in Italian: the app is for Francesco).
-import { inkAvailable, warmInk } from "../app/inkReader";
+import { inkAvailable, livePreview, warmInk } from "../app/inkReader";
 import * as Clipboard from "expo-clipboard";
 import * as Sharing from "expo-sharing";
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { ActivityIndicator, Alert, FlatList, Image, Modal, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from "react-native";
 import { Dot, Glyph, HandFrame, HandLine, HandSwitch, PageHeader, PaintPatch, Press, RowLine, Text, TextInput } from "./theme/ui";
 import { T, themed } from "./theme/theme";
@@ -195,6 +195,7 @@ export function HomeScreen({ go }: { go: (screen: "settings" | "log" | "look" | 
     <ScrollView style={s.screen} contentContainerStyle={[s.content, { paddingTop: 0 }]}>
       <PageHeader title="Penna" subtitle={m.hasPen ? m.penName || "Neo Smartpen" : "Nessuna penna collegata"} inset={false} />
       <StatusCard m={m} />
+      <LivePreview />
 
       {!m.configured ? (
         <Section footer="Serve una volta sola: indirizzo e chiave sono nella nota «Collegamento iPhone» in Obsidian.">
@@ -239,6 +240,52 @@ export function HomeScreen({ go }: { go: (screen: "settings" | "log" | "look" | 
 }
 
 /** I taccuini che hai usato (dalle pagine sul telefono), ognuno col suo nome: toccandolo lo rinomini. */
+/** Anteprima mentre scrivi: le ultime righe lette dal telefono dal movimento della penna (Lettura dai tratti). */
+function LivePreview() {
+  const [live, setLive] = useState<{ page: string; rows: string[] } | null>(null);
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let alive = true;
+    let busy = false;
+    const read = () => {
+      if (busy) {
+        timer = setTimeout(read, 500);
+        return;
+      }
+      busy = true;
+      livePreview()
+        .then((r) => alive && setLive(r))
+        .catch(() => alive && setLive(null))
+        .finally(() => (busy = false));
+    };
+    const later = (ms: number) => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(read, ms);
+    };
+    const off = model.store.subscribe(() => later(700));
+    // si spegne da sola quando non scrivi più
+    const tick = setInterval(() => later(0), 60_000);
+    later(0);
+    return () => {
+      alive = false;
+      off();
+      clearInterval(tick);
+      if (timer) clearTimeout(timer);
+    };
+  }, []);
+  if (!live) return null;
+  return (
+    <Section title={`Stai scrivendo · ${live.page}`} footer="Anteprima letta dal telefono mentre scrivi. La nota la scrive Claude quando smetti, guardando anche l'immagine.">
+      {live.rows.map((t, i) => (
+        <View key={i} style={s.row}>
+          <Text style={[s.rowLabel, { flex: 1 }]}>{t}</Text>
+          <RowLine />
+        </View>
+      ))}
+    </Section>
+  );
+}
+
 function Notebooks() {
   const m = useModel();
   const [msg, setMsg] = useState<string | null>(null);

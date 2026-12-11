@@ -761,7 +761,7 @@ export class Transcriber {
     strokes: Stroke[],
     isNew: (st: Stroke) => boolean
   ): Promise<void> {
-    const idx = lines.map((l, i) => (!l.text.trim() || /^\[\[drawing \d+\]\]$/.test(l.text.trim()) ? -1 : i)).filter((i) => i >= 0);
+    const idx = lines.map((l, i) => (!l.text.trim() || /^\[\[drawing \d+\]\]$/.test(l.text.trim()) || /^(```|\$\$)/.test(l.text.trim()) ? -1 : i)).filter((i) => i >= 0);
     const doubts = findDoubts(idx.map((i) => lines[i].text), ink.readings);
     if (!doubts.length) return;
     const items: { pngBase64: string; word: string; alt: string; line: string }[] = [];
@@ -1541,7 +1541,7 @@ export class Transcriber {
     // seconda occhiata, al senso della frase: una parola letta lettera per lettera che nella frase non ha senso
     // ("volere il Golden Gate") e che, cambiando solo lettere che a mano si somigliano, lo ha ("vedere")
     if (!SAMPLE_TAGS.includes(result.page_tag)) {
-      const idx = result.lines.map((l, i) => (!l.text.trim() || /^\[\[drawing \d+\]\]$/.test(l.text.trim()) ? -1 : i)).filter((i) => i >= 0);
+      const idx = result.lines.map((l, i) => (!l.text.trim() || /^\[\[drawing \d+\]\]$/.test(l.text.trim()) || /^(```|\$\$)/.test(l.text.trim()) ? -1 : i)).filter((i) => i >= 0);
       if (idx.length) {
         try {
           const chk = await contextCheck({ apiKey: s.apiKey, apiBaseUrl: s.apiBaseUrl, model: s.model, lines: idx.map((i) => result.lines[i].text), context: previousText, vocabulary: this.vocabulary(s) });
@@ -2582,6 +2582,8 @@ export function stripTags<T extends { text: string }>(lines: T[], tags: Set<stri
         const re = new RegExp(`(^|\\s)#${t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=$|[\\s,.;:!?])`, "giu");
         text = text.replace(re, "$1");
       }
+      // un blocco su più righe (un diagramma Mermaid, una formula): le righe restano com'erano
+      if (text.includes("\n")) return { ...l, text: text.trim() };
       text = text
         .replace(/\s{2,}/g, " ")
         .replace(/\s+([,.;:!?])/g, "$1")
