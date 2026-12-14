@@ -74,6 +74,7 @@ interface HandwritingEngine {
 
 interface NotebookEngine {
   notebookNames(io: VaultIO): Record<string, string>;
+  pageNotePaths(io: VaultIO): Record<string, string>;
   setNotebookName(opts: { io: VaultIO; log: (m: string) => void; vaultName?: string }, nb: string, name: string): Promise<number>;
 }
 
@@ -85,6 +86,15 @@ export const notebooks = {
       return (engine as unknown as NotebookEngine).notebookNames(new NativeVaultIO());
     } catch {
       return null;
+    }
+  },
+  /** La nota di ogni pagina trascritta (id pagina → percorso nel vault); vuoto senza vault. */
+  notePaths(): Record<string, string> {
+    if (!NeoPenBle.vaultFolderName()) return {};
+    try {
+      return (engine as unknown as NotebookEngine).pageNotePaths(new NativeVaultIO());
+    } catch {
+      return {};
     }
   },
   /** Dà il nome e rinomina subito cartella e note già fatte (collegamenti aggiornati). Quante ne ha rinominate. */

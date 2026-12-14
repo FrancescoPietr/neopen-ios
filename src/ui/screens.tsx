@@ -1,5 +1,6 @@
 // Screens (UI in Italian: the app is for Francesco).
 import { inkAvailable, livePreview, warmInk } from "../app/inkReader";
+import { NotebookScreen, askNotebookName } from "./notebook";
 import * as Clipboard from "expo-clipboard";
 import * as Sharing from "expo-sharing";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
@@ -191,6 +192,8 @@ function Battery({ level }: { level: number }) {
 
 export function HomeScreen({ go }: { go: (screen: "settings" | "log" | "look" | "alerts") => void }) {
   const m = useModel();
+  const [nb, setNb] = useState<string | null>(null);
+  if (nb) return <NotebookScreen nb={nb} onClose={() => setNb(null)} />;
   return (
     <ScrollView style={s.screen} contentContainerStyle={[s.content, { paddingTop: 0 }]}>
       <PageHeader title="Penna" subtitle={m.hasPen ? m.penName || "Neo Smartpen" : "Nessuna penna collegata"} inset={false} />
@@ -219,7 +222,7 @@ export function HomeScreen({ go }: { go: (screen: "settings" | "log" | "look" | 
         </Section>
       ) : null}
 
-      <Notebooks />
+      <Notebooks onOpen={setNb} />
 
       <Section title="Pagine" footer="Le pagine vanno anche allo script Google: se il PC ha Obsidian aperto le prende lui; altrimenti le note le scrive il telefono (Impostazioni → Pagine → note di Obsidian).">
         <Row label="Pagine sul telefono" value={String(m.pagesCount)} />
@@ -318,7 +321,7 @@ function LivePreview() {
   );
 }
 
-function Notebooks() {
+function Notebooks({ onOpen }: { onOpen: (nb: string) => void }) {
   const m = useModel();
   const [msg, setMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -336,23 +339,11 @@ function Notebooks() {
   }, [m.pagesCount, m.settings.notebookNames]);
   if (!list.length) return null;
   const rename = (id: string, label: string, current: string) =>
-    Alert.prompt(
-      "Nome del taccuino",
-      `Lo usano le note («${label} - pagina 3» diventa «Nome - pagina 3»), la sua cartella in Obsidian e l'app. Le note già fatte si rinominano, con i collegamenti aggiornati. Vuoto = nome di base.`,
-      [
-        { text: "Annulla", style: "cancel" },
-        {
-          text: "Salva",
-          onPress: async (v?: string) => {
-            setBusy(true);
-            setMsg(await model.renameNotebook(id, v ?? ""));
-            setBusy(false);
-          },
-        },
-      ],
-      "plain-text",
-      current
-    );
+    askNotebookName(id, label, current, async (name) => {
+      setBusy(true);
+      setMsg(await model.renameNotebook(id, name));
+      setBusy(false);
+    });
   const colors = [T.prio1, T.prio3, T.highlight, T.bg3, T.prio2, T.bg2];
   return (
     <View style={s.section}>
@@ -360,13 +351,13 @@ function Notebooks() {
         <View style={{ flex: 1 }}>
           <SectionTitle title="Taccuini" />
         </View>
-        <Text style={[s.footer, { marginTop: 4 }]}>tocca per rinominare</Text>
+        <Text style={[s.footer, { marginTop: 4 }]}>tocca per sfogliare</Text>
       </View>
       <View style={s.covers}>
         {list.map(([id, e], i) => {
           const label = notebookLabel(e.key);
           const named = label !== `Quaderno ${e.key.note}`;
-          return <Cover key={id} id={id} label={label} sub={`${named ? `n. ${e.key.note} · ` : ""}${e.pages} ${e.pages === 1 ? "pagina" : "pagine"}`} color={colors[i % colors.length]} busy={busy} onPress={() => rename(id, label, named ? label : "")} />;
+          return <Cover key={id} id={id} label={label} sub={`${named ? `n. ${e.key.note} · ` : ""}${e.pages} ${e.pages === 1 ? "pagina" : "pagine"}`} color={colors[i % colors.length]} busy={busy} onPress={() => onOpen(id)} onLongPress={() => rename(id, label, named ? label : "")} />;
         })}
       </View>
       {busy ? <Text style={s.footer}>Rinomino le note…</Text> : msg ? <Text style={s.footer}>{msg}</Text> : null}
@@ -375,12 +366,12 @@ function Notebooks() {
 }
 
 /** A notebook as its cover: painted, with the spine and a label with its name. */
-function Cover({ id, label, sub, color, busy, onPress }: { id: string; label: string; sub: string; color: string; busy: boolean; onPress: () => void }) {
+function Cover({ id, label, sub, color, busy, onPress, onLongPress }: { id: string; label: string; sub: string; color: string; busy: boolean; onPress: () => void; onLongPress?: () => void }) {
   const { width } = useWindowDimensions();
   const w = Math.floor((Math.min(width, 620) - 32 - 16) / 2);
   const h = Math.round(w * 0.86);
   return (
-    <Press onPress={onPress} disabled={busy}>
+    <Press onPress={onPress} onLongPress={onLongPress} disabled={busy}>
       <HandFrame style={{ width: w, height: h }} seed={`cov${id}`} shadow={T.sketch}>
         <PaintPatch w={w - 4} h={h - 4} color={color} seed={`covp${id}`} jitter={4} style={{ position: "absolute", left: 2, top: 2 }} />
         <View style={{ position: "absolute", left: 12, top: 4, bottom: 4, width: 1.5, backgroundColor: T.pen, opacity: 0.6 }} />

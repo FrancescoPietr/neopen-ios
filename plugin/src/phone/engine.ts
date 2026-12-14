@@ -341,6 +341,14 @@ export function notebookNames(io: VaultIO): Record<string, string> {
   return readSettings(io)?.notebookNames ?? {};
 }
 
+/** La nota di ogni pagina trascritta (id pagina → percorso nel vault): per aprirla dall'app. */
+export function pageNotePaths(io: VaultIO): Record<string, string> {
+  const s = readSettings(io);
+  const out: Record<string, string> = {};
+  for (const [pid, ref] of Object.entries(s?.pageNotes ?? {})) if (ref?.path) out[pid] = ref.path;
+  return out;
+}
+
 /**
  * Dà un nome a un quaderno (vuoto = torna "Quaderno 746") e rinomina subito cartella e note già fatte, aggiornando i
  * collegamenti (come Obsidian). Se Obsidian è aperto lo fa anche lui: chi arriva secondo non trova più niente da fare.
