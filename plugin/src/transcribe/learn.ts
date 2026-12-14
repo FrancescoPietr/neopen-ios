@@ -30,6 +30,10 @@ function levenshtein(a: string, b: string): number {
 
 /** Una lettura sbagliata della stessa parola scritta (non un'altra parola). */
 export function isMisreading(from: string, to: string): boolean {
+  // sigle in maiuscolo ("LU" → "LW"): stessa lunghezza, una lettera diversa
+  if (/^\p{Lu}{2,5}$/u.test(from) && /^\p{Lu}{2,5}$/u.test(to) && from.length === to.length) {
+    return [...from].filter((c, i) => c !== to[i]).length === 1;
+  }
   const a = plain(from);
   const b = plain(to);
   if (a === b || a.length < 3 || b.length < 3) return false;

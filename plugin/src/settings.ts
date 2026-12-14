@@ -2,7 +2,7 @@ import { App, Notice, PluginSettingTab, Setting } from "obsidian";
 import type NeoPenPlugin from "./main";
 import { MODELS, QUALITIES, Quality } from "./transcribe/claude";
 import { SchemeModal, pageLabel } from "./views/handwriting";
-import { SAMPLE_LANGS, resolveLang } from "./transcribe/samples";
+import { SAMPLE_LANGS, resolveLang, sampleMax } from "./transcribe/samples";
 import type { PageIndexEntry } from "./store/PageStore";
 import type { CalendarEntry } from "./calendar/CalendarSync";
 import { appsScript, callCalendar, callRelay } from "./calendar/GoogleCalendar";
@@ -65,6 +65,8 @@ export interface NeoPenSettings {
   handwritingEnabled: boolean;
   /** Quante pagine di campioni mandare con ogni trascrizione (1–6). */
   handwritingMax: number;
+  /** true quando il numero di pagine campione l'hai scelto tu (altrimenti si usano tutte, fino a 6). */
+  handwritingMaxSet?: boolean;
   /** Lingua delle frasi di riferimento dello schema ("auto" = quella di Obsidian). */
   handwritingLang: string;
   createNotes: boolean;
@@ -206,7 +208,7 @@ export const DEFAULT_SETTINGS: NeoPenSettings = {
   ignoreAdded: [],
   handwritingRefs: [],
   handwritingEnabled: true,
-  handwritingMax: 4,
+  handwritingMax: 6,
   handwritingLang: "auto",
   continuations: {},
   segments: {},
@@ -263,14 +265,15 @@ export class NeoPenSettingTab extends PluginSettingTab {
       )
       .addDropdown((d) => {
         for (let i = 1; i <= 6; i++) d.addOption(String(i), i === 1 ? "1 pagina" : `${i} pagine`);
-        d.setValue(String(s.handwritingMax || 4)).onChange(async (v) => {
+        d.setValue(String(sampleMax(s))).onChange(async (v) => {
           s.handwritingMax = Number(v);
+          s.handwritingMaxSet = true;
           await save();
           this.display();
         });
       });
 
-    const max = s.handwritingMax || 4;
+    const max = sampleMax(s);
     if (!refs.length) {
       containerEl.createEl("p", { cls: "setting-item-description neopen-samples-empty", text: "Nessun campione per ora." });
     } else {

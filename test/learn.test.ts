@@ -10,6 +10,9 @@ test("letture sbagliate sì, parole cambiate no", () => {
   assert.equal(isMisreading("12", "13"), false);
   assert.equal(isMisreading("il", "lo"), false);
   assert.equal(isMisreading("pane", "vino"), false);
+  // sigle: una lettera diversa sì, due no
+  assert.ok(isMisreading("LU", "LW"));
+  assert.equal(isMisreading("LU", "XY"), false);
 });
 
 test("parole corrette in una riga", () => {

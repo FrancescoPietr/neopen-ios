@@ -25,3 +25,15 @@ test("sostituzione della parola intera", () => {
   assert.equal(replaceWord("Volere il ponte", "Volere", "vedere"), "Vedere il ponte");
   assert.equal(replaceWord("svolere", "volere", "vedere"), null);
 });
+
+import { sampleMax } from "../plugin/src/transcribe/samples";
+
+test("pagine campione: tutte (fino a 6) se non hai scelto, altrimenti quelle scelte", () => {
+  assert.equal(sampleMax({ handwritingMax: 4 }), 6);
+  assert.equal(sampleMax({ handwritingMax: 3, handwritingMaxSet: true }), 3);
+  assert.equal(sampleMax({ handwritingMax: 9, handwritingMaxSet: true }), 6);
+});
+
+test("«ola» è «da» scritto in fretta", () => {
+  assert.ok(looksAlike("ola", "da"));
+});

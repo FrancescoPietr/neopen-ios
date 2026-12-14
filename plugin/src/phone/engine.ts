@@ -15,7 +15,7 @@ import { NoteRouter } from "../notes/NoteRouter";
 import { Transcriber } from "../transcribe/Transcriber";
 import { PageKey, Stroke, pageId } from "../types";
 import { renderStrokesPng } from "../render/png";
-import { SAMPLE_LANGS, SCHEME_HOW, SampleLang, resolveLang, schemeSections } from "../transcribe/samples";
+import { SAMPLE_LANGS, SCHEME_HOW, SampleLang, resolveLang, sampleMax, schemeSections } from "../transcribe/samples";
 import type { InkReader } from "../transcribe/inkRows";
 
 export const SETTINGS_PATH = ".obsidian/plugins/neo-pen/data.json";
@@ -179,6 +179,7 @@ export async function transcribePages(opts: PhoneEngineOptions, pages: PhonePage
       handwritingRefs: settings!.handwritingRefs ?? [],
       handwritingEnabled: settings!.handwritingEnabled,
       handwritingMax: settings!.handwritingMax,
+      handwritingMaxSet: settings!.handwritingMaxSet,
       handwritingLang: settings!.handwritingLang,
       lineRows: (settings!.lineRows = settings!.lineRows ?? {}),
       learned: (settings!.learned = settings!.learned ?? {}),
@@ -259,7 +260,7 @@ export function handwritingInfo(io: VaultIO): HandwritingInfo | null {
   const s = readSettings(io);
   if (!s) return null;
   const refs = s.handwritingRefs ?? [];
-  const max = s.handwritingMax || 4;
+  const max = sampleMax(s);
   const resolved = phoneLang(s.handwritingLang);
   return {
     refs: refs.map((id, i) => ({ id, path: refPath(s, id), used: i >= refs.length - max })),
@@ -285,7 +286,10 @@ function patchSettings(io: VaultIO, patch: Partial<NeoPenSettings>): void {
 export function setHandwriting(io: VaultIO, patch: { enabled?: boolean; max?: number; lang?: string }): void {
   const p: Partial<NeoPenSettings> = {};
   if (patch.enabled !== undefined) p.handwritingEnabled = patch.enabled;
-  if (patch.max !== undefined) p.handwritingMax = Math.max(1, Math.min(6, Math.round(patch.max)));
+  if (patch.max !== undefined) {
+    p.handwritingMax = Math.max(1, Math.min(6, Math.round(patch.max)));
+    p.handwritingMaxSet = true;
+  }
   if (patch.lang !== undefined) p.handwritingLang = patch.lang;
   patchSettings(io, p);
 }

@@ -76,3 +76,8 @@ export const SCHEME_HOW = [
   "Scrivi come fai di solito. Ripeti ogni cosa più volte e in modi diversi: con calma e di fretta, all'inizio, in mezzo e alla fine di una parola. Più varianti ci sono, meglio Claude riconosce le tue lettere.",
   "Puoi dividere lo schema su più pagine (quante usarne lo scegli nelle impostazioni, di base 4) e rifare una pagina quando vuoi migliorarla.",
 ];
+
+/** Quante pagine campione usare: quelle scelte da te, altrimenti tutte (fino a 6). */
+export function sampleMax(s: { handwritingMax?: number; handwritingMaxSet?: boolean }): number {
+  return s.handwritingMaxSet && s.handwritingMax ? Math.max(1, Math.min(6, Math.round(s.handwritingMax))) : 6;
+}

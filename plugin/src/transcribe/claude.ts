@@ -179,6 +179,10 @@ const SYSTEM_RULES = `You transcribe handwritten notebook pages captured by a sm
 INK: GRAY ink was already transcribed: use it only as context, never transcribe it. Transcribe only BLACK ink. If there is no gray ink, transcribe everything. RED lines are new strike-throughs measured from the pen strokes (see STRIKE-THROUGHS): never transcribe them, and never transcribe the words they cross. BLUE lines with numbered blue circles are reply arrows measured from the pen strokes (see replies): never transcribe them.
 
 READING CURSIVE: read word by word using the sentence context and pick the reading that gives a sensible Italian sentence. In fast cursive a/o/e look alike, and so do n/m/u/r/v; final letters are often just hinted. A word repeated on the page is probably written the same way: compare. If a reading looks like a meaningless acronym (e.g. "PRVD"), re-read it as a plausible Italian word (e.g. "devo"). When unsure, prefer the author's frequent words, if given.
+- "d" is often written as a small round loop with a separate tall stroke, so it looks like "ol" or "cl": "ola", "olel", "ol" in the middle of a sentence are "da", "del", "di"…; never write a non-word made of "ol" where "d" gives an Italian word.
+- Every line must read as a sensible sentence. A task is usually a verb plus what it applies to, often two actions joined by "e" ("ricevere i feedback da Joseph e girarli a Davide"): the word after "e" is then usually a verb with its pronoun (girarli, mandarlo, farlo), not a name. A lowercase word that reads like a first name ("gina") in the middle of a sentence is almost always another word.
+- Short words in CAPITALS (initials, acronyms, codes like "LW", "CV", "PDF") are read letter by letter, comparing each capital with the author's samples: W (two valleys, three or four strokes) is not U (one valley), M is not N, V is not U. Do not turn them into Italian words.
+- Before answering, read every line again as a whole: if a line does not make sense (e.g. "farsi pagare ola LU"), look at the doubtful word again, letter by letter, against the handwriting samples.
 
 lines: one string per written line, in reading order (top to bottom, left to right):
 - plain text: as written.
@@ -827,7 +831,8 @@ export function bangPriority(text: string): string {
 const CONTEXT_RULES = `CONTEXT CHECK. You get the lines just transcribed from fast handwriting (mostly Italian; sometimes English or other languages). Reading cursive, some words may have been misread because letters look alike: a/o/e/c/u, n/m/u/r/v/i, l/d/t/b/h/k, s/r, g/q/y, i/e, and pairs like rn/m, cl/d, ol/d, ii/u, nn/m.
 For each line, ask: does the sentence make sense? Only when a word makes the sentence clearly odd AND another word that differs ONLY by such look-alike letters makes it clearly natural, propose that fix. Example: "volere il Golden Gate Bridge" → "vedere" (you see a bridge, you do not "want" it).
 Never: change names of people, places, brands or projects, numbers, times, dates, #tags or emoji; rephrase; add, remove or move words; correct grammar, spelling or style the author chose; touch a word that already fits. When in doubt, no fix. Most lines need none.
-fixes: [{line: index of the line (0-based), from: the word exactly as in the line, to: the replacement}].`;
+fixes: [{line: index of the line (0-based), from: the word exactly as in the line, to: the replacement}].
+doubts: words that are probably misread but where the right reading is NOT just a look-alike letter change, so the handwriting must be checked again: a word that is not a word at all ("ola"), a word that breaks the sentence ("ricevere feedback da Joseph e gina a Davide": after "e" a verb is expected, e.g. "girarli"), short capitals that may be misread (e.g. "LU" could be "LW" or "LV"). For each: {line, word: exactly as in the line, options: 1 to 3 likely readings, most likely first}. The handwriting is looked at again, enlarged, to choose; nothing is changed without it. Do not list words already in fixes. Most lines have none.`;
 
 const CONTEXT_SCHEMA = {
   type: "object",
@@ -841,8 +846,17 @@ const CONTEXT_SCHEMA = {
         additionalProperties: false,
       },
     },
+    doubts: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { line: { type: "integer" }, word: { type: "string" }, options: { type: "array", items: { type: "string" } } },
+        required: ["line", "word", "options"],
+        additionalProperties: false,
+      },
+    },
   },
-  required: ["fixes"],
+  required: ["fixes", "doubts"],
   additionalProperties: false,
 };
 
@@ -859,8 +873,8 @@ export async function contextCheck(opts: {
   /** Text already in the note around these lines (to understand the topic). */
   context?: string;
   vocabulary?: string;
-}): Promise<{ lines: string[]; fixes: { from: string; to: string }[]; usage: Usage }> {
-  const none = { lines: opts.lines, fixes: [], usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, cost: 0 } };
+}): Promise<{ lines: string[]; fixes: { from: string; to: string }[]; doubts: { line: number; word: string; options: string[] }[]; usage: Usage }> {
+  const none = { lines: opts.lines, fixes: [], doubts: [], usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, cost: 0 } };
   // too little to have a context (a word or two): nothing to check
   const words = opts.lines.join(" ").split(/\s+/).filter((w) => /\p{L}{2,}/u.test(w)).length;
   if (words < 3) return none;
@@ -884,7 +898,7 @@ export async function contextCheck(opts: {
     throw: false,
   });
   if (res.status >= 400) return none;
-  let parsed: { fixes?: { line?: number; from?: string; to?: string }[] } = {};
+  let parsed: { fixes?: { line?: number; from?: string; to?: string }[]; doubts?: { line?: number; word?: string; options?: unknown[] }[] } = {};
   let usage = none.usage;
   try {
     const data = res.json;
@@ -915,10 +929,22 @@ export async function contextCheck(opts: {
     lines[i] = next;
     fixes.push({ from, to });
   }
-  return { lines, fixes, usage };
+  // the doubts: only real words of the line, with readings different from it (the image decides, later)
+  const doubts: { line: number; word: string; options: string[] }[] = [];
+  for (const d of Array.isArray(parsed.doubts) ? parsed.doubts : []) {
+    const i = Number(d?.line);
+    const word = String(d?.word ?? "").trim();
+    if (!Number.isInteger(i) || i < 0 || i >= lines.length || !word || !/\p{L}/u.test(word)) continue;
+    if (replaceWord(lines[i], word, word) === null) continue;
+    if (fixes.some((f) => f.to === word || f.from === word)) continue;
+    const options = [...new Set((Array.isArray(d?.options) ? d.options : []).map((o) => String(o ?? "").trim()).filter((o) => o && o.toLowerCase() !== word.toLowerCase() && o.length <= 30 && !/\s{2,}/.test(o)))].slice(0, 3);
+    if (!options.length || doubts.length >= 6) continue;
+    doubts.push({ line: i, word, options });
+  }
+  return { lines, fixes, doubts, usage };
 }
 
-const ZOOM_RULES = `ZOOM CHECK. Each image is ONE line of handwriting, enlarged. For each question you get the word to look at and two possible readings: the one read from the whole page and the one read from the pen movement. Look closely at the letters of that word in its image and answer with the reading that matches what is written, copied exactly as given. If neither matches, write the word as you read it; if you really cannot tell, answer "?".`;
+const ZOOM_RULES = `ZOOM CHECK. Each image is ONE line of handwriting, enlarged. For each question you get the word to look at, as it was first read, and other possible readings (from the pen movement or from the sense of the sentence). Look closely at the letters of that word in its image, comparing them with the author's handwriting samples when given (they show how the author writes each letter, and which letters look alike in their hand), and answer with the reading that matches what is written, copied exactly as given. If none matches, write the word as you read it; if you really cannot tell, answer "?".`;
 
 const ZOOM_SCHEMA = {
   type: "object",
@@ -945,14 +971,21 @@ export async function zoomCheck(opts: {
   apiKey: string;
   apiBaseUrl?: string;
   model: string;
-  items: { pngBase64: string; word: string; alt: string; line: string }[];
+  items: { pngBase64: string; word: string; options: string[]; line: string }[];
+  /** Le pagine #alfabeto: come scrive l'autore. */
+  references?: HandwritingRef[];
 }): Promise<{ words: string[]; usage: Usage }> {
   const zero = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, cost: 0 };
   const none = { words: opts.items.map(() => ""), usage: zero };
   if (!opts.items.length) return none;
   const content: any[] = [];
+  const refs = opts.references ?? [];
+  if (refs.length) {
+    content.push({ type: "text", text: `HANDWRITING SAMPLES (not to read: they show how the author writes each letter):` });
+    refs.forEach((r, i) => content.push({ type: "image", source: { type: "base64", media_type: "image/png", data: r.pngBase64 }, ...(i === refs.length - 1 ? { cache_control: { type: "ephemeral" } } : {}) }));
+  }
   opts.items.forEach((it, i) => {
-    content.push({ type: "text", text: `Question ${i}: in the line read as "${it.line}", the word "${it.word}" or "${it.alt}"?` });
+    content.push({ type: "text", text: `Question ${i}: in the line read as "${it.line}", the word "${it.word}" — or ${it.options.map((o) => `"${o}"`).join(" or ")}?` });
     content.push({ type: "image", source: { type: "base64", media_type: "image/png", data: it.pngBase64 } });
   });
   const res = await requestUrl({

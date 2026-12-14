@@ -15,12 +15,12 @@ import { replaceWord } from "./lookalike";
 import { Learned, correctedLine, learnedText, remember, wordFixes } from "./learn";
 import { findTaskBoxes, findTicks, letterHeight, taskLines, writtenRows } from "./ticks";
 import { svgToPngBase64 } from "../views/handwriting";
-import { alphabetScheme, resolveLang } from "./samples";
+import { alphabetScheme, resolveLang, sampleMax } from "./samples";
 import { Canvas, DrawingSpec, PlacedLabel, boxToNcode, canvasFor, drawingLayout, drawingSvg, formatDrawingBlock, isConnector, labelTags, linesAfterBlock, moveAnchor, anchorOf, parseDrawingBlock, placeDrawings, addOrphanLabels, normText, placeLabels } from "./drawings";
 import { escapeLabelLine } from "./drawings";
 import { DrawingRecord, findExtensions, growInto, reconstructRecord, recordPathOf, sameCanvas } from "./drawingUpdate";
 import { addReplyInBlock, replaceLineInBlock, hasBlock, stripLegacyPageSections, BLOCK_END, BLOCK_START, checkTasksInBlock, deleteTextInBlock, linesToMarkdown, readBlock, removeLineInBlock, writeIntoBlock } from "./noteBlock";
-import { strokeBounds } from "../render/svg";
+import { Bounds, strokeBounds } from "../render/svg";
 import { classifyLines, findReplyArrows, findStrikes, struckStrokes, underlineReport } from "./lineHint";
 
 export interface TranscriberSettings {
@@ -39,6 +39,7 @@ export interface TranscriberSettings {
   /** Usare i campioni (default sì) e quanti (default 4). */
   handwritingEnabled?: boolean;
   handwritingMax?: number;
+  handwritingMaxSet?: boolean;
   /** Lingua delle frasi di riferimento ("auto" = quella di Obsidian). */
   handwritingLang?: string;
   /** Dove sta sulla carta ogni riga trascritta (lo stesso oggetto delle impostazioni del plugin: si salva con loro). */
@@ -52,7 +53,6 @@ export interface TranscriberSettings {
 }
 
 /** Al massimo tanti campioni della calligrafia per chiamata (ognuno è un'immagine in più, anche se in cache). */
-const MAX_REFS = 4;
 /** Tag di una pagina campione della calligrafia (in italiano e in inglese). */
 const SAMPLE_TAGS = ["alfabeto", "calligrafia", "alphabet", "handwriting"];
 const REF_PIXELS = 700_000;
@@ -140,7 +140,7 @@ export class Transcriber {
     const out: HandwritingRef[] = [];
     const s = this.settings();
     if (s.handwritingEnabled === false) return out;
-    const max = Math.max(1, Math.min(6, s.handwritingMax || MAX_REFS));
+    const max = sampleMax(s);
     for (const id of s.handwritingRefs.slice(-max)) {
       let b64 = this.refCache.get(id);
       if (!b64) {
@@ -755,47 +755,57 @@ export class Transcriber {
     }
   }
 
-  /** Le parole su cui immagine e movimento della penna non sono d'accordo: rilette ingrandite, o evidenziate. */
+  /**
+   * Le parole dubbie (immagine e movimento della penna non d'accordo, o una parola che non ha senso nella frase):
+   * la riga si riguarda ingrandita, coi campioni della calligrafia; se resta il dubbio, la parola si evidenzia.
+   */
   private async settleDoubts(
     s: TranscriberSettings,
     lines: TranscribedLine[],
-    ink: { rows: Stroke[][]; readings: string[][] },
+    doubts: { line: number; word: string; options: string[]; bounds: Bounds | null }[],
     strokes: Stroke[],
     isNew: (st: Stroke) => boolean
   ): Promise<void> {
-    const idx = lines.map((l, i) => (!l.text.trim() || /^\[\[drawing \d+\]\]$/.test(l.text.trim()) || /^(```|\$\$)/.test(l.text.trim()) ? -1 : i)).filter((i) => i >= 0);
-    const doubts = findDoubts(idx.map((i) => lines[i].text), ink.readings);
-    if (!doubts.length) return;
-    const items: { pngBase64: string; word: string; alt: string; line: string }[] = [];
-    const usable: typeof doubts = [];
+    // una sola domanda per parola (le opzioni di più fonti insieme)
+    const merged: typeof doubts = [];
     for (const d of doubts) {
-      const b = strokeBounds(ink.rows[d.row] ?? []);
-      if (!b) continue;
-      const png = renderStrokesPng(strokes, isNew, this.maxForce, expandBounds(b, { x: 1.5, top: 1.2, bottom: 1.2 }), undefined, undefined, [], 250_000);
+      const same = merged.find((m) => m.line === d.line && m.word === d.word);
+      if (same) same.options = [...new Set([...same.options, ...d.options])].slice(0, 4);
+      else if (merged.length < 6) merged.push({ ...d, options: [...d.options] });
+    }
+    if (!merged.length) return;
+    const items: { pngBase64: string; word: string; options: string[]; line: string }[] = [];
+    const usable: typeof merged = [];
+    for (const d of merged) {
+      if (!d.bounds) continue;
+      const png = renderStrokesPng(strokes, isNew, this.maxForce, expandBounds(d.bounds, { x: 1.5, top: 1.2, bottom: 1.2 }), undefined, undefined, [], 250_000);
       if (!png) continue;
-      items.push({ pngBase64: png.base64, word: d.word, alt: d.alt, line: lines[idx[d.line]].text });
+      items.push({ pngBase64: png.base64, word: d.word, options: d.options, line: lines[d.line].text });
       usable.push(d);
     }
-    const zoom = items.length ? await zoomCheck({ apiKey: s.apiKey, apiBaseUrl: s.apiBaseUrl, model: s.model, items }) : { words: [], usage: { cost: 0 } };
+    const zoom = items.length
+      ? await zoomCheck({ apiKey: s.apiKey, apiBaseUrl: s.apiBaseUrl, model: s.model, items, references: await this.references() })
+      : { words: [] as string[], usage: { cost: 0 } };
     if (zoom.usage.cost) this.onSpend(zoom.usage.cost);
     const fixed: string[] = [];
     const marked: string[] = [];
     usable.forEach((d, k) => {
-      const l = lines[idx[d.line]];
+      const l = lines[d.line];
       const said = (zoom.words[k] ?? "").trim();
       if (said && said.toLowerCase() === d.word.toLowerCase()) return;
-      if (said && said.toLowerCase() === d.alt.toLowerCase()) {
-        const next = replaceWord(l.text, d.word, d.alt);
+      const pick = said ? d.options.find((o) => o.toLowerCase() === said.toLowerCase()) : undefined;
+      if (pick) {
+        const next = replaceWord(l.text, d.word, pick);
         if (next !== null) {
           l.text = next;
-          fixed.push(`«${d.word}» → «${d.alt}»`);
+          fixed.push(`«${d.word}» → «${pick}»`);
           return;
         }
       }
       const next = markWord(l.text, d.word);
       if (next !== null && next !== l.text) {
         l.text = next;
-        marked.push(`«${d.word}» (o «${d.alt}»?)`);
+        marked.push(`«${d.word}» (o «${d.options[0]}»?)`);
       }
     });
     if (fixed.length) this.log(`Riletto ingrandito: ${fixed.join(", ")}.`);
@@ -1544,12 +1554,18 @@ export class Transcriber {
 
     // seconda occhiata, al senso della frase: una parola letta lettera per lettera che nella frase non ha senso
     // ("volere il Golden Gate") e che, cambiando solo lettere che a mano si somigliano, lo ha ("vedere")
+    const doubts: { line: number; word: string; options: string[]; bounds: Bounds | null }[] = [];
     if (!SAMPLE_TAGS.includes(result.page_tag)) {
       const idx = result.lines.map((l, i) => (!l.text.trim() || /^\[\[drawing \d+\]\]$/.test(l.text.trim()) || /^(```|\$\$)/.test(l.text.trim()) ? -1 : i)).filter((i) => i >= 0);
       if (idx.length) {
         try {
           const chk = await contextCheck({ apiKey: s.apiKey, apiBaseUrl: s.apiBaseUrl, model: s.model, lines: idx.map((i) => result.lines[i].text), context: previousText, vocabulary: this.vocabulary(s) });
           idx.forEach((li, k) => (result.lines[li].text = chk.lines[k] ?? result.lines[li].text));
+          for (const d of chk.doubts) {
+            const li = idx[d.line];
+            const box = result.lines[li]?.box;
+            doubts.push({ line: li, word: d.word, options: d.options, bounds: box ? boxToNcode(box, png) : null });
+          }
           if (chk.usage.cost) this.onSpend(chk.usage.cost);
           if (chk.fixes.length) this.log(`Riletto col senso della frase: ${chk.fixes.map((f) => `«${f.from}» → «${f.to}»`).join(", ")}.`);
         } catch {
@@ -1558,11 +1574,18 @@ export class Transcriber {
       }
     }
 
-    // dubbi tra immagine e movimento della penna ("volere" o "vedere"?): si riguarda la riga ingrandita; se resta il
-    // dubbio, la parola si evidenzia nella nota (==parola==) così la vedi e la correggi (e la correzione s'impara)
+    // dubbi tra immagine e movimento della penna ("volere" o "vedere"?) o parole senza senso nella frase ("e gina a
+    // Davide"): si riguarda la riga ingrandita coi campioni; se resta il dubbio, la parola si evidenzia nella nota
+    // (==parola==) così la vedi e la correggi (e la correzione s'impara)
     if (inkRead?.readings.length && !SAMPLE_TAGS.includes(result.page_tag)) {
+      const tidx = result.lines.map((l, i) => (!l.text.trim() || /^\[\[drawing \d+\]\]$/.test(l.text.trim()) || /^(```|\$\$)/.test(l.text.trim()) ? -1 : i)).filter((i) => i >= 0);
+      for (const d of findDoubts(tidx.map((i) => result.lines[i].text), inkRead.readings)) {
+        doubts.push({ line: tidx[d.line], word: d.word, options: [d.alt], bounds: strokeBounds(inkRead.rows[d.row] ?? []) });
+      }
+    }
+    if (doubts.length && !SAMPLE_TAGS.includes(result.page_tag)) {
       try {
-        await this.settleDoubts(s, result.lines, inkRead, page.strokes.filter((st) => !gone.has(st)), (st) => newSet.has(st.t));
+        await this.settleDoubts(s, result.lines, doubts, page.strokes.filter((st) => !gone.has(st)), (st) => newSet.has(st.t));
       } catch (e) {
         this.log(`Dubbi non riletti (${String((e as Error)?.message ?? e)}).`);
       }

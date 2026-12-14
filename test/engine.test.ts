@@ -283,7 +283,7 @@ test("handwriting from the app: info, options, add a written page as sample, rem
   const info = handwritingInfo(io)!;
   assert.equal(info.refs.length, 0);
   assert.equal(info.enabled, true);
-  assert.equal(info.max, 4);
+  assert.equal(info.max, 6, "all the samples (up to 6) unless chosen");
   assert.ok(info.scheme.length >= 8 && info.how.length >= 2);
   setHandwriting(io, { lang: "it", max: 9, enabled: false });
   const after = handwritingInfo(io)!;
@@ -524,5 +524,36 @@ test("engine: diagrams become Mermaid only with the switch on (off = sketches st
     assert.equal((await transcribePages(opts, [{ key: key(30), strokes: page(26, 1) }])).status, "ok", log.join("\n"));
     const main = bodies.find((b) => b.includes("You transcribe handwritten"))!;
     assert.equal(main.includes("DIAGRAM AS MERMAID"), on);
+  }
+});
+
+test("engine: a word that makes no sense is re-read enlarged with the samples (even without the stroke reading)", async () => {
+  for (const [said, expect] of [
+    ["girarli", /ricevere feedbacks da Joseph e girarli a Davide/],
+    ["?", /ricevere feedbacks da Joseph e ==gina== a Davide/],
+  ] as const) {
+    const { io } = vault();
+    const calls = { n: 0 };
+    const log: string[] = [];
+    const opts = options(io, answer(["[ ] farsi pagare ola LW", "[ ] ricevere feedbacks da Joseph e gina a Davide"], { line_boxes: [[10, 10, 300, 40], [10, 60, 300, 90]] }), calls, log);
+    const base = opts.request;
+    let zoomBody = "";
+    opts.request = async (r?: { body?: string }) => {
+      const body = String(r?.body ?? "");
+      const reply = (o: unknown) => ({ status: 200, text: JSON.stringify({ content: [{ type: "text", text: JSON.stringify(o) }], usage: { input_tokens: 10, output_tokens: 5 } }) });
+      if (body.includes("CONTEXT CHECK")) return reply({ fixes: [{ line: 0, from: "ola", to: "da" }], doubts: [{ line: 1, word: "gina", options: ["girarli"] }] });
+      if (body.includes("ZOOM CHECK")) {
+        zoomBody = body;
+        return reply({ answers: [{ i: 0, word: said }] });
+      }
+      return base(r);
+    };
+    const r = await transcribePages(opts, [{ key: key(30), strokes: page(26, 2) }]);
+    assert.equal(r.status, "ok", log.join("\n"));
+    const asked = JSON.stringify(JSON.parse(zoomBody).messages[0].content.filter((c: { type: string }) => c.type === "text"));
+    assert.ok(asked.includes('\\"gina\\" — or \\"girarli\\"'), asked);
+    const daily = io.read("Daily/2026-10-26.md")!;
+    assert.match(daily, /farsi pagare da LW/, daily);
+    assert.match(daily, expect, daily);
   }
 });
