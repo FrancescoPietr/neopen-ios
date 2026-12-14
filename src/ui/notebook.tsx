@@ -2,7 +2,7 @@
 // Tocchi una pagina e la vedi grande: la ingrandisci con due dita, scorri alle altre, apri la sua nota in Obsidian.
 // Il nome del taccuino si cambia da qui («Rinomina»).
 import { memo, useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Animated, FlatList, Linking, Modal, Pressable, ScrollView, StatusBar, StyleSheet, View, useWindowDimensions } from "react-native";
+import { Alert, Animated, Easing, FlatList, Linking, Modal, PanResponder, Pressable, ScrollView, StatusBar, StyleSheet, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Path } from "react-native-svg";
 import { agenda } from "../app/agenda";
@@ -79,8 +79,8 @@ function inkColor(color: number): string {
 }
 
 /** Quanto semplificare i tratti: le miniature non hanno bisogno di ogni punto della penna. */
-type Detail = "thumb" | "full";
-const EPS: Record<Detail, number> = { thumb: 0.25, full: 0.05 };
+type Detail = "thumb" | "book" | "full";
+const EPS: Record<Detail, number> = { thumb: 0.25, book: 0.1, full: 0.05 };
 
 /** I percorsi già calcolati (ricalcolarli a ogni apertura era il rallentamento): si rifanno solo se la pagina cambia. */
 const pathCache = new Map<string, { sig: number; paths: { d: string; color: string }[] }>();
@@ -215,28 +215,122 @@ export function NotebookScreen({ nb, onClose }: { nb: string; onClose: () => voi
 
 const BAR = 52;
 
+/** Come si guarda il taccuino aperto: una pagina alla volta o a libro (si ricorda per la prossima volta). */
+type Mode = "page" | "book";
+let lastMode: Mode = "page";
+
+/**
+ * Il taccuino come un libro: due pagine affiancate, scorri col dito dal bordo verso il centro e il foglio si gira
+ * attorno alla rilegatura. Leggero: solo i fogli vicini sono disegnati (6 pagine al massimo).
+ * `pos` = quanti fogli sono già girati (0 = libro chiuso all'inizio, n = tutti girati).
+ */
+function BookView({ pages, frame, start, pageW, ready, scale, toggle, onPos }: { pages: PageRecord[]; frame: Frame; start: number; pageW: number; ready: boolean; scale: Animated.AnimatedInterpolation<number>; toggle: () => void; onPos: (p: number) => void }) {
+  const n = Math.ceil(pages.length / 2);
+  const pageH = Math.round((pageW * frame.h) / frame.w);
+  const first = Math.min(n, Math.ceil(start / 2));
+  const pos = useRef(new Animated.Value(first)).current;
+  const [cur, setCur] = useState(first);
+  const [top, setTop] = useState(first);
+  const curRef = useRef(first);
+  const live = useRef(first);
+  const busy = useRef(false);
+
+  const goto = (to: number) => {
+    const target = Math.max(0, Math.min(n, to));
+    busy.current = true;
+    Animated.timing(pos, { toValue: target, duration: 260, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start(() => {
+      busy.current = false;
+      live.current = target;
+      curRef.current = target;
+      setCur(target);
+      setTop(target);
+      onPos(target);
+    });
+  };
+
+  const pan = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponder: (_e, g) => !busy.current && Math.abs(g.dx) > 10 && Math.abs(g.dx) > Math.abs(g.dy) * 1.2,
+        onPanResponderGrant: (_e, g) => setTop(g.dx < 0 ? curRef.current : curRef.current - 1),
+        onPanResponderMove: (_e, g) => {
+          const v = Math.max(0, Math.min(n, curRef.current - g.dx / (pageW * 1.1)));
+          live.current = v;
+          pos.setValue(v);
+          const t = g.dx < 0 ? curRef.current : curRef.current - 1;
+          setTop((o) => (o === t ? o : t));
+        },
+        onPanResponderRelease: (_e, g) => {
+          const c = curRef.current;
+          const t = Math.round(live.current - g.vx * 0.4);
+          goto(Math.max(c - 1, Math.min(c + 1, t)));
+        },
+        onPanResponderTerminate: () => goto(curRef.current),
+        onPanResponderTerminationRequest: () => false,
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [n, pageW]
+  );
+
+  const leaves = [];
+  for (let i = Math.max(0, cur - 2); i <= Math.min(n - 1, cur + 1); i++) {
+    const rot = pos.interpolate({ inputRange: [i, i + 1], outputRange: ["0deg", "-180deg"], extrapolate: "clamp" });
+    const shade = pos.interpolate({ inputRange: [i, i + 0.5, i + 1], outputRange: [0, 0.28, 0], extrapolate: "clamp" });
+    const face = (idx: number) =>
+      ready && pages[idx] ? <Sheet rec={pages[idx]} frame={frame} width={pageW} detail="book" /> : <View style={{ width: pageW, height: pageH, backgroundColor: PAPER }} />;
+    leaves.push(
+      <Animated.View
+        key={i}
+        style={{ position: "absolute", left: pageW, top: 0, width: pageW, height: pageH, zIndex: i === top ? 100 : i < cur ? i : n - i, transformOrigin: "left center", transform: [{ perspective: 1600 }, { rotateY: rot }] }}
+      >
+        {i >= cur - 1 ? <View style={st.face}>{face(2 * i)}</View> : null}
+        {i <= cur ? <View style={[st.face, { transform: [{ rotateY: "180deg" }] }]}>{face(2 * i + 1)}</View> : null}
+        <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: "#000", opacity: shade }]} />
+      </Animated.View>
+    );
+  }
+
+  return (
+    <Pressable onPress={toggle} style={StyleSheet.absoluteFill}>
+      <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
+        <Animated.View style={{ width: pageW * 2, height: pageH, transform: [{ scale }] }} {...pan.panHandlers}>
+          {leaves}
+          <View pointerEvents="none" style={{ position: "absolute", left: pageW - 1, top: 0, width: 2, height: pageH, backgroundColor: "rgba(0,0,0,0.22)", zIndex: 200 }} />
+        </Animated.View>
+      </View>
+    </Pressable>
+  );
+}
+
 /**
  * Una pagina grande: scorri alle altre, ingrandisci con due dita, apri la nota. Un tocco sulla pagina fa sparire
- * tutta l'interfaccia (e la pagina riempie lo schermo), un altro tocco la riporta. Qui dentro il gesto «indietro»
- * dal bordo è spento: scorrere da sinistra a destra va alla pagina prima, non fuori dal taccuino.
+ * tutta l'interfaccia (e la pagina riempie lo schermo), un altro tocco la riporta. Con «Libro» si sfoglia come un
+ * libro a due pagine. Qui dentro il gesto «indietro» dal bordo è spento: scorrere da sinistra a destra va alla
+ * pagina prima, non fuori dal taccuino.
  */
 function PageViewer({ pages, frame, start, onClose }: { pages: PageRecord[]; frame: Frame; start: number; onClose: () => void }) {
   useBlockEdgeBack();
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
+  const [mode, setMode] = useState<Mode>(lastMode);
   const [at, setAt] = useState(start);
   const [chrome, setChrome] = useState(true);
   const [ready, setReady] = useState(false);
   const fade = useRef(new Animated.Value(1)).current;
   const notes = useMemo(() => notebooks.notePaths(), []);
-  const rec = pages[at] ?? pages[0];
-  const path = rec ? notes[pageId(rec.key)] : undefined;
+  const book = mode === "book";
+  // in libro `bp` = fogli girati: a sinistra la pagina 2·bp−1, a destra la 2·bp (`at` segue la pagina di destra)
+  const [bp, setBp] = useState(Math.ceil(start / 2));
+  const leftRec = book ? pages[2 * bp - 1] : undefined;
+  const rec = (book ? pages[2 * bp] ?? leftRec : pages[at]) ?? pages[0];
+  const path = rec ? notes[pageId(rec.key)] ?? (leftRec ? notes[pageId(leftRec.key)] : undefined) : undefined;
+  const shown = book ? Math.min(2 * bp, pages.length - 1) : at;
 
   // la pagina si disegna una volta sola, a schermo intero; con l'interfaccia visibile la si rimpicciolisce (resta nitida)
-  const fullW = Math.floor(Math.min(width, (height * frame.w) / frame.h));
-  const fullH = Math.round((fullW * frame.h) / frame.w);
   const freeH = height - insets.top - insets.bottom - 2 * BAR;
-  const small = Math.min(1, Math.min(width - 24, (freeH * frame.w) / frame.h) / fullW);
+  const fullW = Math.floor(Math.min(book ? width / 2 : width, (height * frame.w) / frame.h));
+  const fullH = Math.round((fullW * frame.h) / frame.w);
+  const small = Math.min(1, Math.min(book ? width / 2 - 8 : width - 24, (freeH * frame.w) / frame.h) / fullW);
   const scale = fade.interpolate({ inputRange: [0, 1], outputRange: [1, small] });
 
   // si disegna dopo l'animazione di apertura: così si apre fluido
@@ -250,46 +344,62 @@ function PageViewer({ pages, frame, start, onClose }: { pages: PageRecord[]; fra
     setChrome(next);
     Animated.timing(fade, { toValue: next ? 1 : 0, duration: 180, useNativeDriver: true }).start();
   };
+  const switchMode = () => {
+    lastMode = book ? "page" : "book";
+    if (!book) setBp(Math.ceil(at / 2));
+    setMode(lastMode);
+  };
 
   return (
     <Modal visible animationType="slide" presentationStyle="fullScreen" onRequestClose={onClose}>
       <StatusBar hidden={!chrome} animated />
       <View style={{ flex: 1, backgroundColor: T.paper }}>
-        <FlatList
-          data={pages}
-          horizontal
-          pagingEnabled
-          initialScrollIndex={start}
-          getItemLayout={(_, i) => ({ length: width, offset: width * i, index: i })}
-          keyExtractor={(r) => pageId(r.key)}
-          showsHorizontalScrollIndicator={false}
-          initialNumToRender={1}
-          maxToRenderPerBatch={1}
-          windowSize={3}
-          extraData={`${at}|${ready}`}
-          onMomentumScrollEnd={(e) => setAt(Math.max(0, Math.min(pages.length - 1, Math.round(e.nativeEvent.contentOffset.x / width))))}
-          renderItem={({ item, index }) => (
-            <ScrollView style={{ width, height }} maximumZoomScale={5} minimumZoomScale={1} bouncesZoom showsVerticalScrollIndicator={false} showsHorizontalScrollIndicator={false}>
-              <Pressable onPress={toggle} style={{ width, height, alignItems: "center", justifyContent: "center" }}>
-                <Animated.View style={{ transform: [{ scale }] }}>
-                  {ready && Math.abs(index - at) <= 1 ? <Sheet rec={item} frame={frame} width={fullW} /> : <View style={{ width: fullW, height: fullH, backgroundColor: PAPER }} />}
-                </Animated.View>
-              </Pressable>
-            </ScrollView>
-          )}
-        />
+        {book ? (
+          <BookView key="book" pages={pages} frame={frame} start={bp * 2} pageW={fullW} ready={ready} scale={scale} toggle={toggle} onPos={(p) => {
+            setBp(p);
+            setAt(Math.min(pages.length - 1, 2 * p));
+          }} />
+        ) : (
+          <FlatList
+            key="page"
+            data={pages}
+            horizontal
+            pagingEnabled
+            initialScrollIndex={at}
+            getItemLayout={(_, i) => ({ length: width, offset: width * i, index: i })}
+            keyExtractor={(r) => pageId(r.key)}
+            showsHorizontalScrollIndicator={false}
+            initialNumToRender={1}
+            maxToRenderPerBatch={1}
+            windowSize={3}
+            extraData={`${at}|${ready}`}
+            onMomentumScrollEnd={(e) => setAt(Math.max(0, Math.min(pages.length - 1, Math.round(e.nativeEvent.contentOffset.x / width))))}
+            renderItem={({ item, index }) => (
+              <ScrollView style={{ width, height }} maximumZoomScale={5} minimumZoomScale={1} bouncesZoom showsVerticalScrollIndicator={false} showsHorizontalScrollIndicator={false}>
+                <Pressable onPress={toggle} style={{ width, height, alignItems: "center", justifyContent: "center" }}>
+                  <Animated.View style={{ transform: [{ scale }] }}>
+                    {ready && Math.abs(index - at) <= 1 ? <Sheet rec={item} frame={frame} width={fullW} /> : <View style={{ width: fullW, height: fullH, backgroundColor: PAPER }} />}
+                  </Animated.View>
+                </Pressable>
+              </ScrollView>
+            )}
+          />
+        )}
         <Animated.View pointerEvents={chrome ? "box-none" : "none"} style={[st.viewerBar, { top: insets.top, opacity: fade }]}>
           <Pressable onPress={onClose} disabled={!chrome} hitSlop={12} style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
             <Glyph name="close" size={18} color={T.accent} />
             <Text style={{ fontSize: 17, color: T.accent }}>Chiudi</Text>
           </Pressable>
+          <Pressable onPress={switchMode} disabled={!chrome} hitSlop={12}>
+            <Text style={{ fontSize: 17, color: T.accent }}>{book ? "Pagina" : "Libro"}</Text>
+          </Pressable>
           <Text style={{ fontSize: 17, color: T.inkSoft }}>
-            {at + 1} di {pages.length}
+            {shown + 1} di {pages.length}
           </Text>
         </Animated.View>
         <Animated.View pointerEvents={chrome ? "box-none" : "none"} style={[st.viewerFoot, { bottom: insets.bottom, opacity: fade }]}>
           <Text style={{ fontSize: 17, color: T.ink, flex: 1 }} numberOfLines={1}>
-            Pagina {rec?.key.page}
+            {book && leftRec && pages[2 * bp] ? `Pagine ${leftRec.key.page}–${pages[2 * bp].key.page}` : `Pagina ${rec?.key.page}`}
             <Text style={{ color: T.inkSoft }}> · {rec ? day(rec.updated) : ""}</Text>
           </Text>
           {path ? (
@@ -308,6 +418,7 @@ const st = themed(() => StyleSheet.create({
   note: { fontSize: 15, color: T.inkSoft, marginBottom: 12 },
   caption: { fontSize: 15, color: T.ink, marginTop: 6, marginLeft: 4 },
   captionSoft: { color: T.inkSoft },
+  face: { position: "absolute", left: 0, top: 0, right: 0, bottom: 0, backfaceVisibility: "hidden" },
   viewerBar: { position: "absolute", left: 0, right: 0, height: BAR, paddingHorizontal: 16, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   viewerFoot: { position: "absolute", left: 0, right: 0, height: BAR, paddingHorizontal: 16, flexDirection: "row", alignItems: "center", gap: 12 },
 }));
