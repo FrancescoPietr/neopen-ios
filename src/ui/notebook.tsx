@@ -1,16 +1,16 @@
 // Un taccuino aperto: tutte le pagine che hai scritto, come fogli di carta (ridisegnate dai tratti della penna).
 // Tocchi una pagina e la vedi grande: la ingrandisci con due dita, scorri alle altre, apri la sua nota in Obsidian.
 // Il nome del taccuino si cambia da qui («Rinomina»).
-import { useEffect, useMemo, useState } from "react";
-import { Alert, FlatList, Linking, Modal, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { Alert, Animated, FlatList, Linking, Modal, Pressable, ScrollView, StatusBar, StyleSheet, View, useWindowDimensions } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Path } from "react-native-svg";
 import { agenda } from "../app/agenda";
 import { model } from "../app/model";
 import { notebooks } from "../app/pageNotes";
 import { PageRecord, notebookId, notebookLabel, pageId } from "../core/models";
 import { T, themed } from "./theme/theme";
-import { BackBar, Glyph, HandFrame, PageHeader, Press, Text } from "./theme/ui";
+import { BackBar, Glyph, HandFrame, PageHeader, Press, Text, useBlockEdgeBack } from "./theme/ui";
 
 /** Il colore della carta e dell'inchiostro delle pagine: come il foglio vero, qualunque sia l'aspetto dell'app. */
 const PAPER = "#FBF8F0";
@@ -67,27 +67,62 @@ function frameOf(pages: PageRecord[]): Frame {
   return { x, y, w, h };
 }
 
-/** I tratti della pagina come percorsi SVG (uno per colore). */
-function pagePaths(r: PageRecord): { d: string; color: string }[] {
+/** Il colore con cui si disegna un tratto sul foglio: nero, bianco e grigi della penna sono l'inchiostro del foglio
+ *  (un tratto bianco su carta chiara sparirebbe); i colori veri (rosso, blu…) restano, se abbastanza scuri da vedersi. */
+function inkColor(color: number): string {
+  const r = (color >> 16) & 255;
+  const g = (color >> 8) & 255;
+  const b = color & 255;
+  const grey = Math.max(r, g, b) - Math.min(r, g, b) < 70;
+  const light = 0.299 * r + 0.587 * g + 0.114 * b > 200;
+  return grey || light ? INK : `#${(color & 0xffffff).toString(16).padStart(6, "0")}`;
+}
+
+/** Quanto semplificare i tratti: le miniature non hanno bisogno di ogni punto della penna. */
+type Detail = "thumb" | "full";
+const EPS: Record<Detail, number> = { thumb: 0.25, full: 0.05 };
+
+/** I percorsi già calcolati (ricalcolarli a ogni apertura era il rallentamento): si rifanno solo se la pagina cambia. */
+const pathCache = new Map<string, { sig: number; paths: { d: string; color: string }[] }>();
+
+/** I tratti della pagina come percorsi SVG (uno per colore), con i punti troppo vicini tolti. */
+function pagePaths(r: PageRecord, detail: Detail): { d: string; color: string }[] {
+  const strokes = ink(r);
+  let sig = strokes.length * 100003;
+  for (const s of strokes) sig += s.pts.length;
+  const id = `${pageId(r.key)}|${detail}`;
+  const hit = pathCache.get(id);
+  if (hit && hit.sig === sig) return hit.paths;
+  const e2 = EPS[detail] * EPS[detail];
+  const digits = detail === "thumb" ? 1 : 2;
   const by = new Map<string, string[]>();
-  for (const s of ink(r)) {
-    const rgb = s.color & 0xffffff;
-    // il nero (o quasi) della penna è l'inchiostro del foglio
-    const color = rgb === 0 || ((rgb >> 16) & 255) + ((rgb >> 8) & 255) + (rgb & 255) < 90 ? INK : `#${rgb.toString(16).padStart(6, "0")}`;
+  for (const s of strokes) {
+    const color = inkColor(s.color);
     const parts: string[] = [];
-    for (let i = 0; i + 1 < s.pts.length; i += 3) parts.push(`${i ? "L" : "M"}${s.pts[i].toFixed(2)} ${s.pts[i + 1].toFixed(2)}`);
-    if (s.pts.length === 3) parts.push(`L${(s.pts[0] + 0.05).toFixed(2)} ${s.pts[1].toFixed(2)}`);
+    let lx = 0;
+    let ly = 0;
+    for (let i = 0; i + 1 < s.pts.length; i += 3) {
+      const x = s.pts[i];
+      const y = s.pts[i + 1];
+      const end = i + 4 >= s.pts.length;
+      if (i && !end && (x - lx) * (x - lx) + (y - ly) * (y - ly) < e2) continue;
+      parts.push(`${i ? "L" : "M"}${x.toFixed(digits)} ${y.toFixed(digits)}`);
+      lx = x;
+      ly = y;
+    }
+    if (s.pts.length === 3) parts.push(`L${(s.pts[0] + 0.05).toFixed(digits)} ${s.pts[1].toFixed(digits)}`);
     const list = by.get(color) ?? [];
     list.push(parts.join(""));
     by.set(color, list);
   }
-  return [...by.entries()].map(([color, list]) => ({ color, d: list.join("") }));
+  const paths = [...by.entries()].map(([color, list]) => ({ color, d: list.join("") }));
+  pathCache.set(id, { sig, paths });
+  return paths;
 }
 
 /** Una pagina disegnata come foglio di carta, larga `width`. */
-function Sheet({ rec, frame, width, weight = 0.22 }: { rec: PageRecord; frame: Frame; width: number; weight?: number }) {
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const paths = useMemo(() => pagePaths(rec), [rec, rec.strokes.length]);
+const Sheet = memo(function Sheet({ rec, frame, width, weight = 0.22, detail = "full" }: { rec: PageRecord; frame: Frame; width: number; weight?: number; detail?: Detail }) {
+  const paths = pagePaths(rec, detail);
   const height = Math.round((width * frame.h) / frame.w);
   return (
     <Svg width={width} height={height} viewBox={`${frame.x} ${frame.y} ${frame.w} ${frame.h}`} style={{ backgroundColor: PAPER }}>
@@ -96,7 +131,7 @@ function Sheet({ rec, frame, width, weight = 0.22 }: { rec: PageRecord; frame: F
       ))}
     </Svg>
   );
-}
+});
 
 const day = (ms: number) => (ms ? new Date(ms).toLocaleDateString("it-IT", { day: "numeric", month: "short" }) : "");
 
@@ -150,6 +185,10 @@ export function NotebookScreen({ nb, onClose }: { nb: string; onClose: () => voi
         keyExtractor={(r) => pageId(r.key)}
         contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 40 }}
         columnWrapperStyle={cols > 1 ? { gap } : undefined}
+        initialNumToRender={cols * 2}
+        maxToRenderPerBatch={cols * 2}
+        windowSize={5}
+        removeClippedSubviews
         ListHeaderComponent={
           <View>
             <PageHeader title={label} subtitle={`${named ? `n. ${key.note} · ` : ""}${pages.length} ${pages.length === 1 ? "pagina" : "pagine"}`} inset={false} />
@@ -160,7 +199,7 @@ export function NotebookScreen({ nb, onClose }: { nb: string; onClose: () => voi
         renderItem={({ item, index }) => (
           <Press onPress={() => setOpen(index)} style={{ width: thumb, marginBottom: gap + 4 }}>
             <HandFrame style={{ padding: 3 }} seed={`pg${pageId(item.key)}`} fill={PAPER}>
-              <Sheet rec={item} frame={frame} width={thumb - 8} weight={0.32} />
+              <Sheet rec={item} frame={frame} width={thumb - 8} weight={0.32} detail="thumb" />
             </HandFrame>
             <Text style={st.caption} numberOfLines={1}>
               Pagina {item.key.page}
@@ -174,26 +213,48 @@ export function NotebookScreen({ nb, onClose }: { nb: string; onClose: () => voi
   );
 }
 
-/** Una pagina grande: scorri alle altre, ingrandisci con due dita, apri la nota. */
+const BAR = 52;
+
+/**
+ * Una pagina grande: scorri alle altre, ingrandisci con due dita, apri la nota. Un tocco sulla pagina fa sparire
+ * tutta l'interfaccia (e la pagina riempie lo schermo), un altro tocco la riporta. Qui dentro il gesto «indietro»
+ * dal bordo è spento: scorrere da sinistra a destra va alla pagina prima, non fuori dal taccuino.
+ */
 function PageViewer({ pages, frame, start, onClose }: { pages: PageRecord[]; frame: Frame; start: number; onClose: () => void }) {
+  useBlockEdgeBack();
   const { width, height } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const [at, setAt] = useState(start);
+  const [chrome, setChrome] = useState(true);
+  const [ready, setReady] = useState(false);
+  const fade = useRef(new Animated.Value(1)).current;
   const notes = useMemo(() => notebooks.notePaths(), []);
   const rec = pages[at] ?? pages[0];
   const path = rec ? notes[pageId(rec.key)] : undefined;
-  const sheetW = Math.min(width - 24, ((height - 190) * frame.w) / frame.h);
+
+  // la pagina si disegna una volta sola, a schermo intero; con l'interfaccia visibile la si rimpicciolisce (resta nitida)
+  const fullW = Math.floor(Math.min(width, (height * frame.w) / frame.h));
+  const fullH = Math.round((fullW * frame.h) / frame.w);
+  const freeH = height - insets.top - insets.bottom - 2 * BAR;
+  const small = Math.min(1, Math.min(width - 24, (freeH * frame.w) / frame.h) / fullW);
+  const scale = fade.interpolate({ inputRange: [0, 1], outputRange: [1, small] });
+
+  // si disegna dopo l'animazione di apertura: così si apre fluido
+  useEffect(() => {
+    const h = setTimeout(() => setReady(true), 350);
+    return () => clearTimeout(h);
+  }, []);
+
+  const toggle = () => {
+    const next = !chrome;
+    setChrome(next);
+    Animated.timing(fade, { toValue: next ? 1 : 0, duration: 180, useNativeDriver: true }).start();
+  };
+
   return (
     <Modal visible animationType="slide" presentationStyle="fullScreen" onRequestClose={onClose}>
-      <SafeAreaView style={{ flex: 1, backgroundColor: T.paper }} edges={["top", "bottom"]}>
-        <View style={st.viewerBar}>
-          <Pressable onPress={onClose} hitSlop={12} style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-            <Glyph name="close" size={18} color={T.accent} />
-            <Text style={{ fontSize: 17, color: T.accent }}>Chiudi</Text>
-          </Pressable>
-          <Text style={{ fontSize: 17, color: T.inkSoft }}>
-            {at + 1} di {pages.length}
-          </Text>
-        </View>
+      <StatusBar hidden={!chrome} animated />
+      <View style={{ flex: 1, backgroundColor: T.paper }}>
         <FlatList
           data={pages}
           horizontal
@@ -202,28 +263,43 @@ function PageViewer({ pages, frame, start, onClose }: { pages: PageRecord[]; fra
           getItemLayout={(_, i) => ({ length: width, offset: width * i, index: i })}
           keyExtractor={(r) => pageId(r.key)}
           showsHorizontalScrollIndicator={false}
+          initialNumToRender={1}
+          maxToRenderPerBatch={1}
+          windowSize={3}
+          extraData={`${at}|${ready}`}
           onMomentumScrollEnd={(e) => setAt(Math.max(0, Math.min(pages.length - 1, Math.round(e.nativeEvent.contentOffset.x / width))))}
-          renderItem={({ item }) => (
-            <ScrollView style={{ width }} contentContainerStyle={{ alignItems: "center", justifyContent: "center", flexGrow: 1 }} maximumZoomScale={5} minimumZoomScale={1} centerContent bouncesZoom showsVerticalScrollIndicator={false} showsHorizontalScrollIndicator={false}>
-              <View style={st.paper}>
-                <Sheet rec={item} frame={frame} width={sheetW} />
-              </View>
+          renderItem={({ item, index }) => (
+            <ScrollView style={{ width, height }} maximumZoomScale={5} minimumZoomScale={1} bouncesZoom showsVerticalScrollIndicator={false} showsHorizontalScrollIndicator={false}>
+              <Pressable onPress={toggle} style={{ width, height, alignItems: "center", justifyContent: "center" }}>
+                <Animated.View style={{ transform: [{ scale }] }}>
+                  {ready && Math.abs(index - at) <= 1 ? <Sheet rec={item} frame={frame} width={fullW} /> : <View style={{ width: fullW, height: fullH, backgroundColor: PAPER }} />}
+                </Animated.View>
+              </Pressable>
             </ScrollView>
           )}
         />
-        <View style={st.viewerFoot}>
+        <Animated.View pointerEvents={chrome ? "box-none" : "none"} style={[st.viewerBar, { top: insets.top, opacity: fade }]}>
+          <Pressable onPress={onClose} disabled={!chrome} hitSlop={12} style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+            <Glyph name="close" size={18} color={T.accent} />
+            <Text style={{ fontSize: 17, color: T.accent }}>Chiudi</Text>
+          </Pressable>
+          <Text style={{ fontSize: 17, color: T.inkSoft }}>
+            {at + 1} di {pages.length}
+          </Text>
+        </Animated.View>
+        <Animated.View pointerEvents={chrome ? "box-none" : "none"} style={[st.viewerFoot, { bottom: insets.bottom, opacity: fade }]}>
           <Text style={{ fontSize: 17, color: T.ink, flex: 1 }} numberOfLines={1}>
             Pagina {rec?.key.page}
             <Text style={{ color: T.inkSoft }}> · {rec ? day(rec.updated) : ""}</Text>
           </Text>
           {path ? (
-            <Pressable onPress={() => Linking.openURL(agenda.obsidianLink(path)).catch(() => undefined)} hitSlop={10} style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+            <Pressable onPress={() => Linking.openURL(agenda.obsidianLink(path)).catch(() => undefined)} disabled={!chrome} hitSlop={10} style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
               <Glyph name="note" size={18} color={T.accent} />
               <Text style={{ fontSize: 17, color: T.accent }}>Apri la nota</Text>
             </Pressable>
           ) : null}
-        </View>
-      </SafeAreaView>
+        </Animated.View>
+      </View>
     </Modal>
   );
 }
@@ -232,7 +308,6 @@ const st = themed(() => StyleSheet.create({
   note: { fontSize: 15, color: T.inkSoft, marginBottom: 12 },
   caption: { fontSize: 15, color: T.ink, marginTop: 6, marginLeft: 4 },
   captionSoft: { color: T.inkSoft },
-  viewerBar: { height: 48, paddingHorizontal: 16, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  viewerFoot: { minHeight: 52, paddingHorizontal: 16, flexDirection: "row", alignItems: "center", gap: 12 },
-  paper: { shadowColor: "#000", shadowOpacity: 0.25, shadowRadius: 8, shadowOffset: { width: 0, height: 3 } },
+  viewerBar: { position: "absolute", left: 0, right: 0, height: BAR, paddingHorizontal: 16, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  viewerFoot: { position: "absolute", left: 0, right: 0, height: BAR, paddingHorizontal: 16, flexDirection: "row", alignItems: "center", gap: 12 },
 }));

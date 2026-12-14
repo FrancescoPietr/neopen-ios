@@ -390,6 +390,17 @@ export const SPACE = { side: 16, gap: 8, section: 20 };
 /** The way back of the pages on screen, the last opened on top (each BackBar puts its own). */
 const backStack: { current: () => void }[] = [];
 
+/** Chi è aperto sopra tutto (la pagina grande di un taccuino) spegne il gesto «indietro» dal bordo finché c'è. */
+let backBlocked = 0;
+export function useBlockEdgeBack() {
+  useEffect(() => {
+    backBlocked++;
+    return () => {
+      backBlocked--;
+    };
+  }, []);
+}
+
 /**
  * Swipe from the left edge to the right: back to the page before (like the "‹" at the top). Only from the first
  * few points of the screen, so the swipes inside the pages (days, months) keep working. The page follows the finger.
@@ -398,7 +409,7 @@ export function EdgeSwipeBack({ children }: { children: ReactNode }) {
   const tx = useRef(new Animated.Value(0)).current;
   const pan = useRef(
     PanResponder.create({
-      onMoveShouldSetPanResponderCapture: (_e, g) => backStack.length > 0 && g.x0 < 30 && g.dx > 8 && Math.abs(g.dx) > Math.abs(g.dy) * 1.5,
+      onMoveShouldSetPanResponderCapture: (_e, g) => backBlocked === 0 && backStack.length > 0 && g.x0 < 30 && g.dx > 8 && Math.abs(g.dx) > Math.abs(g.dy) * 1.5,
       onPanResponderMove: (_e, g) => tx.setValue(Math.max(0, Math.min(g.dx, 160)) * 0.45),
       onPanResponderRelease: (_e, g) => {
         if (g.dx > 70 || (g.dx > 30 && g.vx > 0.5)) backStack[backStack.length - 1]?.current();
