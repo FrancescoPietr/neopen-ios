@@ -109,7 +109,8 @@ export function reconstructRecord(svg: string, firstT: number, page: Stroke[]): 
     return undefined;
   };
   // origine della tela: dal tratto che dà il nome al file, confrontato con ogni inizio di tratto dell'SVG
-  const tries = first ? starts.map((p) => ({ ox: first.pts[0] - p.x, oy: first.pts[1] - p.y })) : [];
+  // (un SVG ritagliato dalla pagina, con le coordinate della pagina: origine 0)
+  const tries = [{ ox: 0, oy: 0 }, ...(first ? starts.map((p) => ({ ox: first.pts[0] - p.x, oy: first.pts[1] - p.y })) : [])];
   let best: { ox: number; oy: number; hits: Stroke[] } | null = null;
   for (const o of tries.slice(0, 400)) {
     const hits: Stroke[] = [];

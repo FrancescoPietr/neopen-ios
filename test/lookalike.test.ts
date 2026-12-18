@@ -50,3 +50,15 @@ test("punti esclamativi riconosciuti dai tratti (solo quelli)", () => {
   assert.equal(bangMarks([st([0, 0, 500, 1, 1.2, 500, 2, 0, 500])], 1.6), 0);
   assert.equal(bangMarks([bar(0), dot(0), st([3, 0, 500, 4, 1, 500, 5, 0, 500])], 1.6), 0);
 });
+
+import { reconstructRecord } from "../plugin/src/transcribe/drawingUpdate";
+
+test("un disegno ritagliato dalla pagina (coordinate della pagina) si ritrova dai tratti", () => {
+  const st = (t: number, x: number, y: number) => ({ t, tip: 0, color: 0, pts: [x, y, 500, x + 1, y + 1, 500] });
+  const page = [st(1, 10, 10), st(2, 12, 11), st(3, 30, 40), st(4, 31, 41)];
+  // l'SVG ha solo i tratti 3 e 4, con le coordinate della pagina ×10 e la tela ritagliata
+  const svg = `<svg viewBox="290 390 30 30"><g><path d="M300.00 400.00L310.00 410.00"/>\n<path d="M310.00 410.00L320.00 420.00"/></g></svg>`;
+  const rec = reconstructRecord(svg, NaN, page)!;
+  assert.deepEqual(rec.strokes, [3, 4]);
+  assert.deepEqual(rec.canvas, { ox: 29, oy: 39, W: 3, H: 3 });
+});
