@@ -78,8 +78,13 @@ function share(s: Stroke, b: Bounds): number {
  * (per la maggior parte nel rettangolo del disegno, oppure nello spazio fra il disegno e le sue scritte, come le frecce).
  * Ogni tratto appartiene a un solo disegno. Disegni senza tratti si scartano.
  */
-export function placeDrawings(specs: DrawingSpec[], png: Pick<PngResult, "ox" | "oy" | "scale">, candidates: Stroke[]): PlacedDrawing[] {
-  const used = new Set<Stroke>();
+export function placeDrawings(specs: DrawingSpec[], png: Pick<PngResult, "ox" | "oy" | "scale">, candidates: Stroke[], textAreas: Bounds[] = []): PlacedDrawing[] {
+  // i tratti delle righe di testo trascritte (fuori dal disegno): non diventano disegno anche se lo toccano
+  const inText = (s: Stroke) => {
+    const c = center(s);
+    return textAreas.some((a) => inside(c.x, c.y, a));
+  };
+  const used = new Set<Stroke>(textAreas.length ? candidates.filter(inText) : []);
   const out: PlacedDrawing[] = [];
   for (const [index, spec] of specs.entries()) {
     const area = boxToNcode(spec.box, png);

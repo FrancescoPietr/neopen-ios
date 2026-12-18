@@ -631,3 +631,45 @@ test("engine: a #tag with a template, read after the note was made (title first,
   assert.ok(!log.some((l) => l.includes("non riesco a spostarla")), log.join("\n"));
   assert.ok(data.pageNotes["3_27_746_25"].path.endsWith("/Cato.md"), data.pageNotes["3_27_746_25"].path);
 });
+
+test("engine: a #tag written alone at the bottom, with title and text arriving hours later: the tag goes to the new part (template), not to the part above", async () => {
+  const { io } = vault();
+  io.write("Templates/Giochi.md", "---\ncssclasses:\n  - giochi\n---\nCorpo:\n\n");
+  const log: string[] = [];
+  const calls = { n: 0 };
+  const w = (t0: number, x: number, row: number) => {
+    const pts: number[] = [];
+    for (let i = 0; i < 6; i++) pts.push(x + i * 0.5, 20 + row * 6 + (i % 2 ? 1.6 : 0), 500);
+    return { t: t0, tip: 0, color: 0, pts };
+  };
+  const px = (row: number) => [36, (20 + 6 * row - 18.5) * 24, 516, (21.6 + 6 * row - 18.5) * 24];
+  const run = (lines: string[], boxes: number[][], extra: object, strokes: ReturnType<typeof w>[]) =>
+    transcribePages(options(io, answer(lines, { tags: [], page_tag: "", page_title: "Cato", line_boxes: boxes, ...extra }), calls, log), [{ key: key(25), strokes }]);
+  const a = [w(at(26, 9), 10, 0), w(at(26, 9) + 1000, 14, 0), w(at(26, 9) + 2000, 10, 1), w(at(26, 9) + 3000, 14, 1)];
+  assert.equal((await run(["Montare video", "Devo: trovare musica"], [px(0), px(1)], {}, a)).status, "ok", log.join("\n"));
+  // an hour later: only "#giochi" under it
+  const b = [w(at(26, 10), 10, 3), w(at(26, 10) + 1000, 14, 3)];
+  assert.equal((await run(["#giochi →"], [px(3)], { tags: ["giochi"] }, [...a, ...b])).status, "ok", log.join("\n"));
+  const data1 = JSON.parse(io.read(".obsidian/plugins/neo-pen/data.json")!);
+  const cato = data1.pageNotes["3_27_746_25"].path;
+  // (the fake answer's pixel boxes don't follow the page image: put the tag row where its strokes are, as Claude does)
+  const tagRow = data1.lineRows["3_27_746_25"].find((r: { text: string }) => r.text.includes("giochi"));
+  Object.assign(tagRow, { y: 38.8, y0: 38, y1: 39.6 });
+  io.write(".obsidian/plugins/neo-pen/data.json", JSON.stringify(data1));
+  assert.match(io.read(cato)!, /#giochi/, "the lone tag is written for now\n" + io.read(cato) + "\n" + log.join("\n"));
+  // three hours later: the title and the text under the tag
+  const c = [w(at(26, 13), 10, 4), w(at(26, 13) + 1000, 14, 4), w(at(26, 13) + 2000, 10, 5), w(at(26, 13) + 3000, 14, 5)];
+  const r = await run(["== tastiera #giochi", "stampato con filamento metallico scuro."], [px(4), px(5)], { title_tags: [{ title: "tastiera", tag: "giochi" }] }, [...a, ...b, ...c]);
+  assert.equal(r.status, "ok", log.join("\n"));
+  const catoNow = io.read(cato)!;
+  assert.ok(!/#giochi/.test(catoNow), catoNow + "\n" + log.join("\n"));
+  assert.ok(!/- giochi/.test(catoNow), "tag gone from the properties too\n" + catoNow);
+  assert.match(catoNow, /Montare video\nDevo: trovare musica/);
+  const data = JSON.parse(io.read(".obsidian/plugins/neo-pen/data.json")!);
+  const other = Object.entries(data.pageNotes as Record<string, { path: string }>).find(([k]) => k.startsWith("3_27_746_25~"));
+  assert.ok(other, JSON.stringify(data.pageNotes) + "\n" + log.join("\n"));
+  const note = io.read(other![1].path)!;
+  assert.match(note, /cssclasses:\n {2}- giochi/, note + "\n" + log.join("\n"));
+  assert.match(note, /stampato con filamento metallico scuro\./, note);
+  assert.ok(log.some((l) => l.includes("era la testata della parte nuova")), log.join("\n"));
+});

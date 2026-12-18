@@ -23,6 +23,12 @@ import { addReplyInBlock, replaceLineInBlock, hasBlock, stripLegacyPageSections,
 import { Bounds, strokeBounds } from "../render/svg";
 import { classifyLines, findReplyArrows, findStrikes, struckStrokes, underlineReport } from "./lineHint";
 
+/** Una riga fatta solo di #tag (con al più una freccia o un trattino dopo): la testata di una parte di pagina. */
+export function isTagOnly(text: string): boolean {
+  const t = text.replace(/^\s*(- \[[ xX]\] |#{1,6} |- )/, "").replace(/\\#/g, "#").trim();
+  return /^(?:#[\p{L}\p{N}_\-/]+\s*)+(?:[→>\-–—]+\s*)?$/u.test(t);
+}
+
 export interface TranscriberSettings {
   apiKey: string;
   apiBaseUrl?: string;
@@ -173,7 +179,22 @@ export class Transcriber {
     const marker = /^\[\[\s*(?:drawing|disegno)\s*(\d+)\s*\]\]$/i;
     // i disegni già nella nota (existing > 0) li ha già sistemati labelExisting
     const specs: DrawingSpec[] = result.drawings.map((d) => ((d as { existing?: number }).existing ? { box: [], labels: [] } : d));
-    let placed = specs.length ? placeDrawings(specs, png, candidates) : [];
+    // le righe di testo (quelle che non sono un disegno): i loro tratti restano testo
+    const textAreas = result.lines
+      .filter((l) => (l as TranscribedLine).box && !marker.test(l.text.trim()) && l.text.trim())
+      .map((l) => boxToNcode((l as TranscribedLine).box!, png))
+      .filter((b): b is NonNullable<typeof b> => !!b)
+      .filter((b) => !specs.some((sp) => {
+        const a = sp.box?.length === 4 ? boxToNcode(sp.box, png) : null;
+        // una riga dentro il rettangolo del disegno è una sua scritta, non testo fuori
+        if (a && b.minX >= a.minX - 0.5 && b.maxX <= a.maxX + 0.5 && b.minY >= a.minY - 0.5 && b.maxY <= a.maxY + 0.5) return true;
+        // una riga che è anche una scritta del disegno (Claude a volte le ripete nel testo): resta scritta
+        return (sp.labels ?? []).some((lb) => {
+          const c = lb.box?.length === 4 ? boxToNcode(lb.box, png) : null;
+          return !!c && c.minX < b.maxX && b.minX < c.maxX && c.minY < b.maxY && b.minY < c.maxY;
+        });
+      }));
+    let placed = specs.length ? placeDrawings(specs, png, candidates, textAreas) : [];
     // note in fondo a una freccia che Claude ha lasciato nel testo (invece di darle come scritte del disegno): si
     // ritrovano dai tratti e prendono il testo dalle righe che seguono il disegno
     if (placed.length) {
@@ -186,7 +207,7 @@ export class Transcriber {
       const n = addOrphanLabels(specs as never, placed, png, candidates, after);
       if (n) {
         this.log(`Note in fondo a una freccia ritrovate dai tratti: ${n}.`);
-        placed = placeDrawings(specs, png, candidates);
+        placed = placeDrawings(specs, png, candidates, textAreas);
       }
     }
     // per ogni disegno: il blocco, le sue scritte come righe accanto (con la loro grandezza) e quante righe
@@ -647,18 +668,25 @@ export class Transcriber {
     if (!list?.length || !toDo.length) return [];
     const now = Date.now();
     const WINDOW = 15 * 60_000;
-    const recent = list.filter((r) => r.at && now - r.at <= WINDOW);
-    if (!recent.length) return [];
-    // scrittura di seguito: il primo tratto nuovo non molto dopo l'ultimo già trascritto (ore della penna)
     const firstNew = Math.min(...toDo.map((st) => st.t));
     const old = strokes.filter((st) => st.tx && st.tip !== 1 && st.pts.length >= 3);
     const lastOld = Math.max(...old.map((st) => st.t));
-    if (!Number.isFinite(lastOld) || firstNew - lastOld > WINDOW) return [];
+    if (!Number.isFinite(lastOld)) return [];
     const H = letterHeight(strokes.filter((st) => st.tip !== 1 && st.pts.length >= 3));
+    const newTop = Math.min(...toDo.map((st) => strokeBounds([st])!.minY));
+    // un #tag scritto da solo in fondo alla pagina (la testata di una parte nuova: il titolo e il testo arrivano dopo,
+    // anche molto dopo) si rilegge insieme alla scrittura che gli arriva sotto, a qualunque ora: così il tag va alla
+    // parte nuova (e al suo template) e non resta come riga di testo nella parte di sopra
+    const dangling = list.filter(
+      (r) => isTagOnly(r.text) && newTop > r.y && newTop - r.y <= 8 * H && !list.some((o) => o !== r && o.y > r.y + 0.5 * H && o.y < newTop - 0.3 * H)
+    );
+    // scrittura di seguito: il primo tratto nuovo non molto dopo l'ultimo già trascritto (ore della penna)
+    const timely = firstNew - lastOld <= WINDOW ? list.filter((r) => r.at && now - r.at <= WINDOW) : [];
+    const recent = [...new Set([...timely, ...dangling])];
+    if (!recent.length) return [];
     // solo le righe dove stai scrivendo: quella della scrittura nuova e le due sopra (non tutta la pagina, non il
     // titolo in cima)
-    const newTop = Math.min(...toDo.map((st) => strokeBounds([st])!.minY));
-    const near = recent.filter((r) => r.y >= newTop - 4 * H);
+    const near = recent.filter((r) => dangling.includes(r) || r.y >= newTop - 4 * H);
     // una riga cambiata nella nota nel frattempo (spuntata nell'app, corretta a mano) resta com'è
     const parts = this.router.partsOf(key);
     const untouched: typeof near = [];
@@ -672,12 +700,11 @@ export class Transcriber {
     if (!recent.length) return [];
     // i tratti delle righe recenti (scritti da poco anche secondo la penna)
     const reopened = old.filter((st) => {
-      if (firstNew - st.t > WINDOW + 5 * 60_000) return false;
       const b = strokeBounds([st])!;
       const cx = (b.minX + b.maxX) / 2;
       const cy = (b.minY + b.maxY) / 2;
       // (anche oltre la fine registrata della riga: la parola che stavi finendo)
-      return recent.some((r) => Math.abs(cy - r.y) <= 0.9 * H && cx >= r.x0 - 1);
+      return recent.some((r) => Math.abs(cy - r.y) <= 0.9 * H && cx >= r.x0 - 1 && (dangling.includes(r) || firstNew - st.t <= WINDOW + 5 * 60_000));
     });
     if (!reopened.length) return [];
     // le righe recenti escono dalla nota (ci rientrano rilette, intere)
@@ -686,10 +713,23 @@ export class Transcriber {
       if (!seg) continue;
       const text = r.text.replace(/^\s*(- \[[ xX]\] |#{1,6} |- )/, "");
       await this.app.vault.process(seg.file, (c) => removeLineInBlock(c, text, seg.blockId));
+      // il tag di quella riga era finito anche nelle proprietà della nota: se nel testo non c'è più, va via
+      if (dangling.includes(r)) {
+        const gone = [...r.text.replace(/\\#/g, "#").matchAll(/#([\p{L}\p{N}_\-/]+)/gu)].map((m) => m[1].toLowerCase());
+        const body = await this.app.vault.read(seg.file);
+        const still = (t: string) => new RegExp(`(^|\\s)#${t.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}(?=$|[\\s,.;:!?)])`, "imu").test(body.replace(/^---[\s\S]*?\n---\n/, ""));
+        const drop = gone.filter((t) => !still(t));
+        if (drop.length)
+          await this.app.fileManager.processFrontMatter(seg.file, (fm) => {
+            if (!Array.isArray(fm.tags)) return;
+            fm.tags = fm.tags.filter((t: unknown) => !drop.includes(String(t).toLowerCase()));
+          });
+      }
     }
     this.settings().lineRows![pid] = list.filter((r) => !recent.includes(r));
     for (const st of reopened) delete st.tx;
-    this.log(`Pagina ${key.page}: stai ancora scrivendo qui, rileggo da capo ${recent.length === 1 ? "l'ultima riga" : `le ultime ${recent.length} righe`} insieme alla scrittura nuova.`);
+    if (dangling.length) this.log(`Pagina ${key.page}: il tag «${dangling.map((r) => r.text.trim()).join(" ")}» era la testata della parte nuova: lo rileggo insieme a quello che c'è sotto.`);
+    else this.log(`Pagina ${key.page}: stai ancora scrivendo qui, rileggo da capo ${recent.length === 1 ? "l'ultima riga" : `le ultime ${recent.length} righe`} insieme alla scrittura nuova.`);
     return reopened;
   }
 
@@ -1892,8 +1932,20 @@ export class Transcriber {
         if (bid) tagFor(bid, tt.tag);
       }
     }
-    const leftovers = assignTemplateTags(groups, isTemplate);
-    for (const tag of leftovers.filter((t) => !claimed.has(t))) {
+    // un #tag di template scritto da solo IN FONDO, sotto testo già trascritto e senza un titolo dopo: è la testata
+    // di una parte che stai per scrivere (il titolo arriverà). Per ora resta una riga «#tag» (non cambia la nota di
+    // sopra né il suo template); quando sotto arriva il titolo, la riga si rilegge con lui (vedi reopenTail)
+    const pendingTags = new Set<string>();
+    if (hasContext && mode === "new") {
+      const lastGroup = groups[groups.length - 1];
+      const lastLine = [...lastGroup.lines].reverse().find((l) => l.text.trim());
+      if (lastLine && isTagOnly(lastLine.text) && !(lastGroup.title && lastGroup.lines.filter((l) => l.text.trim()).length === 1)) {
+        for (const m of lastLine.text.matchAll(/#([\p{L}\p{N}_\-/]+)/gu)) if (isTemplate(m[1].toLowerCase())) pendingTags.add(m[1].toLowerCase());
+        if (pendingTags.size) this.log(`Pagina ${key.page}: «${lastLine.text.trim()}» da solo in fondo: aspetto il titolo che ci scriverai sotto.`);
+      }
+    }
+    const leftovers = assignTemplateTags(groups, isTemplate, pendingTags);
+    for (const tag of leftovers.filter((t) => !claimed.has(t) && !pendingTags.has(t))) {
       // in alto (o pagina nuova): è il tag della pagina; aggiunto dopo, sotto altri titoli: quello più vicino
       let bid = "";
       if (!force && segIds.length > 1) bid = this.tagTarget(segIds, visible, toDo) || segIds[segIds.length - 1];
@@ -1901,15 +1953,20 @@ export class Transcriber {
     }
 
     // I tag "di pagina" (quello in cima, quelli dei template e quelli con una regola) non devono comparire nel testo.
-    const hiddenTags = new Set<string>([
-      ...(result.page_tag ? [result.page_tag] : []),
-      ...this.router.ruleTags(),
-      ...groups.flatMap((g) => (g.tag ? [g.tag] : [])),
-      ...laterTags.map((l) => l.tag),
-      ...result.tags.map((t) => t.replace(/^#/, "").toLowerCase()).filter(isTemplate),
-    ]);
+    const hiddenTags = new Set<string>(
+      [
+        ...(result.page_tag ? [result.page_tag] : []),
+        ...this.router.ruleTags(),
+        ...groups.flatMap((g) => (g.tag ? [g.tag] : [])),
+        ...laterTags.map((l) => l.tag),
+        ...result.tags.map((t) => t.replace(/^#/, "").toLowerCase()).filter(isTemplate),
+      ].filter((t) => !pendingTags.has(t))
+    );
     for (const g of groups) g.lines = stripTags(g.lines, hiddenTags);
-    result.tags = result.tags.filter((t) => !isTemplate(t.replace(/^#/, "").toLowerCase()) || t.replace(/^#/, "").toLowerCase() === result.page_tag);
+    result.tags = result.tags.filter((t) => {
+      const low = t.replace(/^#/, "").toLowerCase();
+      return !pendingTags.has(low) && (!isTemplate(low) || low === result.page_tag);
+    });
     // le risposte (scritte collegate con una freccia a una riga) non sono righe a sé, né task
     if (result.replies.length) {
       const rs = result.replies.map((r) => looseText(r.text)).filter(Boolean);
@@ -2434,7 +2491,8 @@ export class Transcriber {
     const note = first.file;
     // #tag scritti nella pagina → proprietà "tags" della nota della parte di pagina in cui stanno
     // (anche quelli scritti accanto a un disegno); il tag della pagina va nella prima nota
-    const structural = new Set(this.router.ruleTags());
+    // (i tag in attesa del loro titolo no: non sono della nota di sopra)
+    const structural = new Set([...this.router.ruleTags(), ...pendingTags]);
     const perFile = new Map<string, { file: TFile; tags: Set<string> }>();
     const addTags = (file: TFile, tags: string[]) => {
       const e = perFile.get(file.path) ?? { file, tags: new Set<string>() };
@@ -2583,8 +2641,11 @@ export function looseText(t: string): string {
  */
 export function assignTemplateTags(
   groups: { title?: string; tag?: string; lines: { text: string }[] }[],
-  isTemplate: (tag: string) => boolean
+  isTemplateTag: (tag: string) => boolean,
+  pending: Set<string> = new Set()
 ): string[] {
+  // i tag in attesa del loro titolo restano riga di testo (e non vanno a nessuno)
+  const isTemplate = (t: string) => !pending.has(t) && isTemplateTag(t);
   const leftovers: string[] = [];
   const re = /(^|\s)#([\p{L}\p{N}_\-/]+)/gu;
   // un tag noto scritto da solo su una riga (il "#" a mano a volte si perde): "task" sopra un titolo = #task
