@@ -108,6 +108,8 @@ export class NoteRouter {
    */
   async recover(key: PageKey): Promise<RoutedNote | null> {
     const id = pageId(key);
+    // la pagina sta lasciando la sua nota (un tag arrivato dopo): il suo blocco là non va «ritrovato»
+    if (this.leaving.has(id)) return null;
     const s = this.settings();
     const found = new Map<string, TFile>();
     const re = new RegExp(`<!-- neopen:testo:(${id}(?:~\\d+)?) -->`, "g");
@@ -1140,6 +1142,9 @@ export class NoteRouter {
    * Sposta la pagina dalla nota di base a quella prevista dal tag (template o nota del giorno),
    * portando con sé il testo già trascritto. La vecchia nota va nel cestino (recuperabile).
    */
+  /** Pagine che stanno passando a un'altra nota (non si ritrovano in quella vecchia). */
+  private leaving = new Set<string>();
+
   async reroute(key: PageKey, info: PageInfo, carriedText: string): Promise<RoutedNote> {
     const id = pageId(key);
     const s = this.settings();
@@ -1152,7 +1157,13 @@ export class NoteRouter {
       await new Promise((r) => window.setTimeout(r, 300)); // la cache del frontmatter si aggiorna
     }
     delete s.pageNotes[id];
-    const routed = await this.ensure(key, { ...info, title: info.title || oldTitle });
+    this.leaving.add(id);
+    let routed: RoutedNote;
+    try {
+      routed = await this.ensure(key, { ...info, title: info.title || oldTitle });
+    } finally {
+      this.leaving.delete(id);
+    }
     if (old && routed.file.path === old.file.path) {
       this.log(`Pagina ${key.page}: non riesco a spostarla (la nota trovata è la stessa), la lascio dov'è.`);
       return routed;
@@ -1436,7 +1447,16 @@ ${block}
     const folder = file.path.split("/").slice(0, -1).join("/");
     const target = normalizePath(`${folder ? folder + "/" : ""}${m[1]}.md`);
     if (this.app.vault.getAbstractFileByPath(target)) return;
+    const from = file.path;
     await this.app.fileManager.renameFile(file, target);
+    // le pagine di quella nota la ritrovano col nome nuovo (anche dove nessuno ascolta i cambi di nome, come nell'app)
+    let moved = false;
+    for (const r of Object.values(this.settings().pageNotes)) {
+      if (r.path !== from) continue;
+      r.path = target;
+      moved = true;
+    }
+    if (moved) await this.save();
   }
 
   private async toBin(file: TFile): Promise<string> {

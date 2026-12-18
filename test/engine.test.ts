@@ -606,3 +606,28 @@ test("engine: exclamation marks added later next to a written task change its pr
     assert.ok(log.some((l) => l.startsWith("Priorità scritta sulla carta (!!)")), log.join("\n"));
   }
 });
+
+test("engine: a #tag with a template, read after the note was made (title first, tag later): the note is remade with the template", async () => {
+  const { io } = vault();
+  io.write("Templates/Taccuino.md", "---\ncssclasses:\n  - page-manila\n---\n## Corpo:\n\n");
+  const log: string[] = [];
+  const calls = { n: 0 };
+  const opts = options(io, answer(["Montare Launch Video"], { tags: [], page_tag: "", page_title: "Cato" }), calls, log);
+  const w = (t0: number, x: number, row: number) => {
+    const pts: number[] = [];
+    for (let i = 0; i < 6; i++) pts.push(x + i * 0.5, 20 + row * 6 + (i % 2 ? 1.6 : 0), 500);
+    return { t: t0, tip: 0, color: 0, pts };
+  };
+  const first = [w(at(26, 9), 10, 0), w(at(26, 9) + 1000, 14, 0)];
+  assert.equal((await transcribePages(opts, [{ key: key(25), strokes: first }])).status, "ok", log.join("\n"));
+  const later = options(io, answer(["Devo: trovare musica"], { tags: ["taccuino"], page_tag: "taccuino", page_title: "Cato" }), calls, log);
+  const r = await transcribePages(later, [{ key: key(25), strokes: [...first, w(at(27, 9), 10, 1), w(at(27, 9) + 1000, 14, 1)] }]);
+  assert.equal(r.status, "ok", log.join("\n"));
+  const data = JSON.parse(io.read(".obsidian/plugins/neo-pen/data.json")!);
+  const note = io.read(data.pageNotes["3_27_746_25"].path)!;
+  assert.match(note, /cssclasses:\n {2}- page-manila/, note + "\n" + log.join("\n"));
+  assert.match(note, /## Corpo:/);
+  assert.match(note, /Montare Launch Video\nDevo: trovare musica/, note);
+  assert.ok(!log.some((l) => l.includes("non riesco a spostarla")), log.join("\n"));
+  assert.ok(data.pageNotes["3_27_746_25"].path.endsWith("/Cato.md"), data.pageNotes["3_27_746_25"].path);
+});
