@@ -8,8 +8,8 @@ import { adoptPhoneTasks } from "../notes/phoneTasks";
 import { expandBounds, renderStrokesPng } from "../render/png";
 import { PageStore } from "../store/PageStore";
 import { PageKey, Stroke, pageId } from "../types";
-import { HandwritingRef, TranscribedLine, bangPriority, contextCheck, keepTags, normalizeTaskLine, parseLine, readLineTime, readRowEdit, readTickedTask, transcribeWithClaude, zoomCheck } from "./claude";
-import { planRowEdits } from "./rowEdits";
+import { HandwritingRef, TranscribedLine, bangPriority, contextCheck, priorityLevel, withPriority, keepTags, normalizeTaskLine, parseLine, readLineTime, readRowEdit, readTickedTask, transcribeWithClaude, zoomCheck } from "./claude";
+import { bangMarks, planRowEdits } from "./rowEdits";
 import { InkReader, findDoubts, inkHint, inkRows, markWord, readInk } from "./inkRows";
 import { replaceWord } from "./lookalike";
 import { Learned, correctedLine, learnedText, remember, wordFixes } from "./learn";
@@ -43,7 +43,7 @@ export interface TranscriberSettings {
   /** Lingua delle frasi di riferimento ("auto" = quella di Obsidian). */
   handwritingLang?: string;
   /** Dove sta sulla carta ogni riga trascritta (lo stesso oggetto delle impostazioni del plugin: si salva con loro). */
-  lineRows?: Record<string, { bid: string; text: string; y: number; x0: number; x1: number; inferred?: boolean; at?: number; fixed?: string }[]>;
+  lineRows?: Record<string, { bid: string; text: string; y: number; y0?: number; y1?: number; x0: number; x1: number; inferred?: boolean; at?: number; fixed?: string }[]>;
   /** Lettura dai tratti (solo dall'app sul telefono, e solo se accesa): letture suggerite a Claude. */
   inkReader?: InkReader;
   /** «Schemi come diagrammi» (Mermaid con #diagramma accanto). Spento = gli schemi restano disegni. */
@@ -631,7 +631,7 @@ export class Transcriber {
       if (!b || !text || text.startsWith("```")) continue;
       const y = (b.minY + b.maxY) / 2;
       for (let i = list.length - 1; i >= 0; i--) if (Math.abs(list[i].y - y) < 0.5 && list[i].x0 < b.maxX && b.minX < list[i].x1) list.splice(i, 1);
-      list.push({ bid, text, y, x0: b.minX, x1: b.maxX, at: Date.now(), ...(l.inferredDue ? { inferred: true } : {}) });
+      list.push({ bid, text, y, y0: b.minY, y1: b.maxY, x0: b.minX, x1: b.maxX, at: Date.now(), ...(l.inferredDue ? { inferred: true } : {}) });
     }
   }
 
@@ -853,9 +853,25 @@ export class Transcriber {
 
   private rowAt(pid: string, y: number, x0: number, x1: number, H: number) {
     const list = this.settings().lineRows?.[pid] ?? [];
+    const across = (r: (typeof list)[number]) => r.x0 < x1 + H && x0 - H < r.x1;
+    // una riga che va a capo (un task su due righe): la riga sotto è ancora sua
+    const inside = list.filter((r) => r.y0 !== undefined && r.y1 !== undefined && y >= r.y0 - 0.3 * H && y <= r.y1 + 0.3 * H && across(r));
+    if (inside.length) return inside.sort((a, b) => Math.abs(a.y - y) - Math.abs(b.y - y))[0];
+    return list.filter((r) => Math.abs(r.y - y) <= 0.8 * H && across(r)).sort((a, b) => Math.abs(a.y - y) - Math.abs(b.y - y))[0];
+  }
+
+  /**
+   * La riga della nota di una riga di tratti; per una riga che non ha niente di registrato (la seconda riga di un
+   * task che va a capo, trascritto prima che si segnasse dove finisce) quella subito sopra, se comincia più a sinistra
+   * o allo stesso punto (è il suo inizio).
+   */
+  private rowOrAbove(pid: string, row: { yc: number; x0: number; x1: number }, H: number) {
+    const here = this.rowAt(pid, row.yc, row.x0, row.x1, H);
+    if (here) return here;
+    const list = this.settings().lineRows?.[pid] ?? [];
     return list
-      .filter((r) => Math.abs(r.y - y) <= 0.8 * H && r.x0 < x1 + H && x0 - H < r.x1)
-      .sort((a, b) => Math.abs(a.y - y) - Math.abs(b.y - y))[0];
+      .filter((r) => r.y < row.yc && row.yc - r.y <= 2.6 * H && r.x0 <= row.x0 + 2 * H && r.x1 > row.x0)
+      .sort((a, b) => b.y - a.y)[0];
   }
 
   /**
@@ -921,6 +937,25 @@ export class Transcriber {
       const known = this.rowAt(pid, e.row.yc, e.row.x0, e.row.x1, H);
       const norm = (t: string) => looseText(t.replace(/^\s*- \[[ xX]\]\s*/, "").replace(/^\s*-\s+/, ""));
       const knownLine = known ? lines.find((l) => l.seg.blockId === known.bid && norm(l.text) === norm(known.text)) : undefined;
+      // solo punti esclamativi accanto a un task già scritto: cambia la sua priorità, senza rileggere la riga
+      const bangs = !e.strikes.length ? bangMarks(e.added, H) : 0;
+      if (bangs) {
+        const near = known ?? this.rowOrAbove(pid, e.row, H);
+        const line = near ? lines.find((l) => l.seg.blockId === near.bid && norm(l.text) === norm(near.text)) : undefined;
+        const t = line ? /^(\s*- \[[ xX]\] )(.*)$/.exec(line.text) : null;
+        if (line && t) {
+          const level = Math.min(3, priorityLevel(t[2]) + bangs);
+          const next = t[1] + withPriority(t[2], level);
+          if (next !== line.text) {
+            await this.app.vault.process(line.seg.file, (c) => replaceLineInBlock(c, line.text, next, line.seg.blockId).content);
+            this.renameRow(pid, line.text, next);
+            line.text = next;
+          }
+          for (const st of black) handled.add(st);
+          this.log(`Priorità scritta sulla carta (${"!".repeat(bangs)}): «${next.trim()}».`);
+          continue;
+        }
+      }
       try {
         const r = await readRowEdit({
           apiKey: s.apiKey,

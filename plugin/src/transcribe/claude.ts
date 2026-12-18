@@ -816,13 +816,24 @@ export function keepTags(oldLine: string, newLine: string): string {
  * I punti esclamativi si tolgono dal testo e diventa il simbolo di priorità del plugin Tasks.
  */
 export function bangPriority(text: string): string {
-  if (/[🔺⏫🔼🔽⏬]/u.test(text)) return text;
   const m = /(?:^|\s)(!{1,3})(?=\s|$)|(?<=\p{L})(!{1,3})(?=\s|$)/u.exec(text);
   if (!m) return text;
   const n = (m[1] ?? m[2]).length;
-  const emoji = n >= 3 ? "🔺" : n === 2 ? "⏫" : "🔼";
   const cut = text.slice(0, m.index) + text.slice(m.index + m[0].length).replace(/^\s*/, " ");
-  return `${cut.replace(/\s+/g, " ").trim()} ${emoji}`;
+  // i punti esclamativi sulla carta decidono (anche se la riga aveva già una priorità)
+  return withPriority(cut, n);
+}
+
+/** Il livello di priorità di una riga: 3 🔺, 2 ⏫, 1 🔼, 0 nessuna. */
+export function priorityLevel(text: string): number {
+  return /🔺/u.test(text) ? 3 : /⏫/u.test(text) ? 2 : /🔼/u.test(text) ? 1 : 0;
+}
+
+/** La riga con questa priorità (0 = senza): il simbolo vecchio va via, il nuovo in fondo. */
+export function withPriority(text: string, n: number): string {
+  const clean = text.replace(/\s*[🔺⏫🔼🔽⏬]\uFE0F?/gu, " ").replace(/\s+/g, " ").trim();
+  if (n <= 0) return clean;
+  return `${clean} ${n >= 3 ? "🔺" : n === 2 ? "⏫" : "🔼"}`;
 }
 
 

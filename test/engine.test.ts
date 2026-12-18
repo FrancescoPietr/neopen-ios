@@ -273,7 +273,11 @@ test("priority written with exclamation marks", async () => {
   assert.equal(bangPriority("chiamare Marco!"), "chiamare Marco 🔼");
   assert.equal(bangPriority("09:00 dentista !! 📅 2026-11-30"), "09:00 dentista 📅 2026-11-30 ⏫");
   assert.equal(bangPriority("fare la spesa"), "fare la spesa");
-  assert.equal(bangPriority("già 🔺 !"), "già 🔺 !");
+  // i punti esclamativi sulla carta decidono anche se la riga aveva già una priorità
+  assert.equal(bangPriority("già 🔺 !"), "già 🔼");
+  const { withPriority, priorityLevel } = await import("../plugin/src/transcribe/claude");
+  assert.equal(withPriority("chiamare 🔼 📅 2026-12-20", 3), "chiamare 📅 2026-12-20 🔺");
+  assert.equal(priorityLevel("chiamare ⏫"), 2);
 });
 
 test("handwriting from the app: info, options, add a written page as sample, remove it (only those keys change)", async () => {
@@ -555,5 +559,50 @@ test("engine: a word that makes no sense is re-read enlarged with the samples (e
     const daily = io.read("Daily/2026-10-26.md")!;
     assert.match(daily, /farsi pagare da LW/, daily);
     assert.match(daily, expect, daily);
+  }
+});
+
+
+test("engine: exclamation marks added later next to a written task change its priority (also on the second row of a task)", async () => {
+  // the second task goes on two rows ("ricevere feedbacks da Joseph e girarli / a Davide"), "!!" after "Davide";
+  // with the rows recorded as now (top and bottom of the line) and as before this version (only the middle)
+  for (const old of [false, true]) {
+    const { io } = vault();
+    const calls = { n: 0 };
+    const log: string[] = [];
+    // pixel boxes of the rendered page (1 unit = 24 px, origin at 8.5/18.5): row r is at y 20 + 6r
+    const px = (row0: number, row1: number) => [36, (20 + 6 * row0 - 18.5) * 24, 516, (21.6 + 6 * row1 - 18.5) * 24];
+    const opts = options(io, answer(["[ ] chiamare Marco", "[ ] ricevere feedbacks da Joseph e girarli a Davide"], { line_boxes: [px(0, 0), px(1, 2)] }), calls, log);
+    // short "words" (letters as tall as they are wide), six per row
+    const w = (t0: number, x: number, row: number) => {
+      const pts: number[] = [];
+      for (let i = 0; i < 6; i++) pts.push(x + i * 0.5, 20 + row * 6 + (i % 2 ? 1.6 : 0), 500);
+      return { t: t0, tip: 0, color: 0, pts };
+    };
+    const first = [];
+    for (let r = 0; r < 3; r++) for (let k = 0; k < (r === 2 ? 2 : 6); k++) first.push(w(at(26, 9, 30) + r * 10_000 + k * 1000, 10 + k * 3.5, r));
+    assert.equal((await transcribePages(opts, [{ key: key(30), strokes: first }])).status, "ok", log.join("\n"));
+    if (old) {
+      const p = ".obsidian/plugins/neo-pen/data.json";
+      const d = JSON.parse(io.read(p)!);
+      for (const r of d.lineRows["3_27_746_30"]) {
+        delete r.y0;
+        delete r.y1;
+      }
+      io.write(p, JSON.stringify(d));
+    }
+    const before = calls.n;
+    // two hours later: "!!" after "a Davide" (third row)
+    const t = at(26, 11, 30);
+    const bar = (x: number, k: number) => ({ t: t + k, tip: 0, color: 0, pts: [x, 31.7, 500, x + 0.02, 32.2, 500, x + 0.03, 32.7, 500, x + 0.04, 33.1, 500] });
+    const dot = (x: number, k: number) => ({ t: t + k, tip: 0, color: 0, pts: [x + 0.03, 33.5, 400] });
+    const bangs = [bar(16, 0), dot(16, 300), bar(16.7, 600), dot(16.7, 900)];
+    const r = await transcribePages(opts, [{ key: key(30), strokes: [...first, ...bangs] }]);
+    assert.equal(r.status, "ok", log.join("\n"));
+    const daily = io.read("Daily/2026-10-26.md")!;
+    assert.match(daily, /- \[ \] ricevere feedbacks da Joseph e girarli a Davide ⏫/, `${old ? "old rows" : "new rows"}\n` + daily + "\n" + log.join("\n"));
+    assert.match(daily, /- \[ \] chiamare Marco\n/, daily);
+    assert.equal(calls.n, before, "no new reading of the page for a priority");
+    assert.ok(log.some((l) => l.startsWith("Priorità scritta sulla carta (!!)")), log.join("\n"));
   }
 });

@@ -154,3 +154,30 @@ export function planRowEdits(fresh: Stroke[], strikes: Stroke[], old: Stroke[], 
   }
   return [...edits.values()];
 }
+
+/**
+ * Punti esclamativi aggiunti (la priorità, "!" "!!" "!!!"): quanti sono, se i tratti nuovi sono SOLO questo (aste
+ * dritte e corte, coi loro puntini sotto); 0 altrimenti. Così una priorità scritta dopo, accanto a un task già
+ * trascritto, cambia la priorità senza rileggere la riga.
+ */
+export function bangMarks(strokes: Stroke[], H: number): number {
+  const items = strokes.filter(ink).map((s) => bounds([s]));
+  if (!items.length) return 0;
+  const bars: B[] = [];
+  const dots: B[] = [];
+  for (const b of items) {
+    const w = b.x1 - b.x0;
+    const h = b.y1 - b.y0;
+    if (Math.max(w, h) <= 0.4 * H) dots.push(b);
+    else if (h >= 0.45 * H && h <= 3 * H && w <= 0.5 * H && h >= 2 * w) bars.push(b);
+    else return 0;
+  }
+  if (!bars.length || bars.length > 4 || dots.length > bars.length + 1) return 0;
+  // vicini tra loro (un gruppo, non segni sparsi) e i puntini in basso
+  const x0 = Math.min(...bars.map((b) => b.x0));
+  const x1 = Math.max(...bars.map((b) => b.x1));
+  if (x1 - x0 > 2.5 * H) return 0;
+  const midBars = bars.reduce((a, b) => a + (b.y0 + b.y1) / 2, 0) / bars.length;
+  if (dots.some((d) => (d.y0 + d.y1) / 2 < midBars || d.x1 < x0 - 0.6 * H || d.x0 > x1 + 0.6 * H)) return 0;
+  return Math.min(3, bars.length);
+}

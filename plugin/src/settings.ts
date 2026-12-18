@@ -136,7 +136,7 @@ export interface NeoPenSettings {
    * Dove sta sulla carta ogni riga trascritta (per pagina, unità Ncode): una modifica scritta dopo su quella riga
    * cambia proprio quella riga della nota.
    */
-  lineRows?: Record<string, { bid: string; text: string; y: number; x0: number; x1: number; inferred?: boolean; at?: number; fixed?: string }[]>;
+  lineRows?: Record<string, { bid: string; text: string; y: number; y0?: number; y1?: number; x0: number; x1: number; inferred?: boolean; at?: number; fixed?: string }[]>;
   /** Schemi con #diagramma accanto → diagrammi Mermaid. Di base spento: gli schemi restano disegni (come uno sketchbook). */
   diagramsAsMermaid?: boolean;
   /** Parole lette male e corrette da te nelle note (imparate: la prossima trascrizione le sa). */

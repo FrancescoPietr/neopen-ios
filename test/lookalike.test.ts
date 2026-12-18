@@ -37,3 +37,16 @@ test("pagine campione: tutte (fino a 6) se non hai scelto, altrimenti quelle sce
 test("«ola» è «da» scritto in fretta", () => {
   assert.ok(looksAlike("ola", "da"));
 });
+
+import { bangMarks } from "../plugin/src/transcribe/rowEdits";
+
+test("punti esclamativi riconosciuti dai tratti (solo quelli)", () => {
+  const st = (pts: number[]) => ({ t: 0, tip: 0, color: 0, pts });
+  const bar = (x: number) => st([x, 0, 500, x, 0.6, 500, x + 0.02, 1.2, 500]);
+  const dot = (x: number) => st([x, 1.6, 400]);
+  assert.equal(bangMarks([bar(0), dot(0)], 1.6), 1);
+  assert.equal(bangMarks([bar(0), dot(0), bar(0.6), dot(0.6), bar(1.2), dot(1.2)], 1.6), 3);
+  // una lettera non è un punto esclamativo
+  assert.equal(bangMarks([st([0, 0, 500, 1, 1.2, 500, 2, 0, 500])], 1.6), 0);
+  assert.equal(bangMarks([bar(0), dot(0), st([3, 0, 500, 4, 1, 500, 5, 0, 500])], 1.6), 0);
+});
