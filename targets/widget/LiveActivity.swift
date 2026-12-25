@@ -22,6 +22,8 @@ struct NeoLiveActivity: Widget {
       let theme = LiveTheme(state: s)
       let next = s.kind == "today" ? s.comingEvents(Date()).first : nil
       let open = s.kind == "today" ? s.items.filter { !$0.done }.count : max(0, s.total - s.done)
+      // promemoria: l'isola allargata mostra solo l'attività più urgente, in grande (poi torna com'era)
+      let spot = (s.spotlight ?? "").isEmpty ? nil : s.spotlight
       return DynamicIsland {
         DynamicIslandExpandedRegion(.leading) {
           if s.kind == "event" {
@@ -33,7 +35,7 @@ struct NeoLiveActivity: Widget {
           }
         }
         DynamicIslandExpandedRegion(.center) {
-          Text(s.spotlight ?? (s.kind == "event" ? s.title : next?.title ?? "Oggi")).font(theme.font(17, bold: true)).lineLimit(1)
+          Text(spot != nil ? "Da fare" : (s.kind == "event" ? s.title : next?.title ?? "Oggi")).font(theme.font(17, bold: true)).lineLimit(1)
         }
         DynamicIslandExpandedRegion(.trailing) {
           if s.kind == "event" {
@@ -43,7 +45,19 @@ struct NeoLiveActivity: Widget {
           }
         }
         DynamicIslandExpandedRegion(.bottom) {
-          if s.kind == "event" {
+          if let spot {
+            VStack(alignment: .leading, spacing: 3) {
+              Text(spot)
+                .font(theme.font(24, bold: true))
+                .lineLimit(2)
+                .minimumScaleFactor(0.6)
+              if let note = s.spotlightNote, !note.isEmpty {
+                Text(note).font(theme.font(13)).foregroundStyle(.secondary).lineLimit(1)
+              }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 6)
+          } else if s.kind == "event" {
             Text(s.subtitle).font(theme.font(14)).foregroundStyle(.secondary).lineLimit(1)
           } else {
             VStack(alignment: .leading, spacing: 2) {
