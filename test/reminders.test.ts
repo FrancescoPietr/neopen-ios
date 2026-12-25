@@ -82,3 +82,16 @@ test("nudges: every N minutes in the hours chosen, the most urgent task as title
   assert.deepEqual(planNudges(list, { nudgeEvery: 0, nudgeFrom: 9, nudgeTo: 21 }, at10), [], "off");
   assert.deepEqual(planNudges(list.map((t) => ({ ...t, done: true })), { nudgeEvery: 30, nudgeFrom: 9, nudgeTo: 21 }, at10), [], "all done");
 });
+
+test("nudges: hours written with minutes (7:30 → 22:15), from midnight to 23:59", async () => {
+  const { planNudges } = await import("../src/core/reminders");
+  const list = parseTasks("- [ ] comprare il pane 📅 2026-10-26", { path: "@app/Attività.md" });
+  const early = new Date(2026, 9, 26, 0, 0).getTime() - 60_000;
+  const times = (from: number, to: number, every: number) =>
+    planNudges(list, { nudgeEvery: every, nudgeFrom: from, nudgeTo: to }, early, 200).filter((x) => x.ref === "2026-10-26").map((x) => new Date(x.at).toTimeString().slice(0, 5));
+  assert.deepEqual(times(7.5, 22.25, 180), ["07:30", "10:30", "13:30", "16:30", "19:30"]);
+  const all = times(0, 23 + 59 / 60, 60);
+  assert.equal(all[0], "00:00");
+  assert.equal(all[all.length - 1], "23:00");
+  assert.equal(all.length, 24);
+});

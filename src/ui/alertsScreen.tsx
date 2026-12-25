@@ -58,6 +58,56 @@ export function OffsetChips({ value, onChange, options = OFFSETS }: { value: num
 const NUDGE_EVERY = [0, 15, 30, 60, 120, 180];
 const everyLabel = (m: number) => (m < 60 ? `${m} minuti` : m === 60 ? "ora" : `${m / 60} ore`);
 
+/** 8.5 → "8:30". */
+const clock = (h: number) => `${Math.floor(h)}:${String(Math.round((h % 1) * 60)).padStart(2, "0")}`;
+/** "8", "8:30", "08.30", "830" → 8.5; null se non è un'ora del giorno. */
+function parseClock(v: string): number | null {
+  const m = /^\s*(\d{1,2})(?:[:.,]?(\d{2}))?\s*$/.exec(v);
+  if (!m) return null;
+  const h = Number(m[1]);
+  const mi = m[2] ? Number(m[2]) : 0;
+  if (h > 23 || mi > 59) return null;
+  return h + mi / 60;
+}
+
+/** Da che ora a che ora: le scrivi tu (es. 7:30 e 22). */
+function HoursRow({ from, to }: { from: number; to: number }) {
+  const [a, setA] = useState(clock(from));
+  const [b, setB] = useState(clock(to));
+  const [err, setErr] = useState("");
+  const save = (fa: string, fb: string) => {
+    const x = parseClock(fa);
+    const y = parseClock(fb);
+    if (x === null || y === null) {
+      setErr("Scrivi un'ora del giorno, per esempio 7, 7:30 o 22:00.");
+      return;
+    }
+    if (y <= x) {
+      setErr("L'ora di fine deve venire dopo quella d'inizio.");
+      return;
+    }
+    setErr("");
+    setA(clock(x));
+    setB(clock(y));
+    alerts.set({ nudgeFrom: x, nudgeTo: y });
+  };
+  return (
+    <>
+      <View style={[st.row, { gap: 10 }]}>
+        <Text style={st.rowLabel}>Dalle</Text>
+        <HandFrame style={{ width: 90 }} seed="nfrom">
+          <TextInput style={st.input} value={a} onChangeText={setA} onEndEditing={() => save(a, b)} placeholder="9:00" keyboardType="numbers-and-punctuation" returnKeyType="done" />
+        </HandFrame>
+        <Text style={st.rowLabel}>alle</Text>
+        <HandFrame style={{ width: 90 }} seed="nto">
+          <TextInput style={st.input} value={b} onChangeText={setB} onEndEditing={() => save(a, b)} placeholder="21:00" keyboardType="numbers-and-punctuation" returnKeyType="done" />
+        </HandFrame>
+      </View>
+      {err ? <Text style={[st.hint, { color: T.red }]}>{err}</Text> : null}
+    </>
+  );
+}
+
 function Chip({ label, on, seed, onPress }: { label: string; on: boolean; seed: string; onPress: () => void }) {
   return (
     <Pressable onPress={onPress}>
@@ -140,7 +190,7 @@ export function AlertsScreen({ onBack }: { onBack: () => void }) {
               title="Promemoria delle attività"
               footer={
                 s.nudgeEvery
-                  ? `Dalle ${s.nudgeFrom} alle ${s.nudgeTo}, ogni ${everyLabel(s.nudgeEvery)}, il telefono vibra e si accende con l'attività di oggi più urgente scritta in grande (prima le !!!, poi quelle rimaste indietro). Solo se c'è ancora qualcosa da fare e non con l'app aperta. Se l'app è sveglia, è la scheda sullo schermo bloccato a ingrandirsi per qualche secondo; altrimenti arriva come avviso (ne resta solo l'ultimo).`
+                  ? `Dalle ${clock(s.nudgeFrom)} alle ${clock(s.nudgeTo)}, ogni ${everyLabel(s.nudgeEvery)}, il telefono vibra e si accende con l'attività di oggi più urgente scritta in grande (prima le !!!, poi quelle rimaste indietro). Solo se c'è ancora qualcosa da fare e non con l'app aperta. Se l'app è sveglia, è la scheda sullo schermo bloccato a ingrandirsi per qualche secondo; altrimenti arriva come avviso (ne resta solo l'ultimo).`
                   : "Ogni tanto il telefono vibra e ti mostra in grande l'attività di oggi più urgente: le attività senza orario non hanno un avviso loro."
               }
             >
@@ -149,22 +199,7 @@ export function AlertsScreen({ onBack }: { onBack: () => void }) {
                   <Chip key={m} label={m ? `Ogni ${everyLabel(m)}` : "Mai"} on={s.nudgeEvery === m} seed={`ne${m}`} onPress={() => alerts.set({ nudgeEvery: m })} />
                 ))}
               </View>
-              {s.nudgeEvery ? (
-                <>
-                  <Text style={st.hint}>Dalle</Text>
-                  <View style={[st.chips, { paddingTop: 0 }]}>
-                    {[6, 7, 8, 9, 10].map((h) => (
-                      <Chip key={h} label={`${h}:00`} on={s.nudgeFrom === h} seed={`nf${h}`} onPress={() => alerts.set({ nudgeFrom: h })} />
-                    ))}
-                  </View>
-                  <Text style={st.hint}>Alle</Text>
-                  <View style={[st.chips, { paddingTop: 0 }]}>
-                    {[18, 19, 20, 21, 22, 23].map((h) => (
-                      <Chip key={h} label={`${h}:00`} on={s.nudgeTo === h} seed={`nt${h}`} onPress={() => alerts.set({ nudgeTo: h })} />
-                    ))}
-                  </View>
-                </>
-              ) : null}
+              {s.nudgeEvery ? <HoursRow from={s.nudgeFrom} to={s.nudgeTo} /> : null}
             </Section>
           </>
         ) : null}

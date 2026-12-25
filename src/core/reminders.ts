@@ -123,7 +123,7 @@ export function planAlerts(
 export interface NudgeSettings {
   /** Minuti tra un promemoria e l'altro (15, 30, 60, 120, 180); 0 = spento. */
   nudgeEvery: number;
-  /** Prima ora (compresa) e ultima ora (compresa, alle :00) in cui ricordarle. */
+  /** Prima e ultima ora (comprese) in cui ricordarle, in ore (8.5 = 8:30). */
   nudgeFrom: number;
   nudgeTo: number;
 }
@@ -151,8 +151,8 @@ export function urgentOrder(tasks: VaultTask[], day: string): VaultTask[] {
 export function planNudges(tasks: VaultTask[], s: NudgeSettings, now: number, limit = 24): PlannedAlert[] {
   const every = Math.round(s.nudgeEvery);
   if (!(every >= 5) || limit <= 0) return [];
-  const from = Math.max(0, Math.min(23, s.nudgeFrom)) * 60;
-  const to = Math.max(0, Math.min(24, s.nudgeTo)) * 60;
+  const from = Math.round(Math.max(0, Math.min(24, s.nudgeFrom)) * 60);
+  const to = Math.min(23 * 60 + 59, Math.round(Math.max(0, Math.min(24, s.nudgeTo)) * 60));
   const out: PlannedAlert[] = [];
   for (let d = 0; d < 3 && out.length < limit; d++) {
     const base = new Date(now);
