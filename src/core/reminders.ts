@@ -34,7 +34,7 @@ export interface PlannedAlert {
   at: number;
   title: string;
   body: string;
-  kind: "event" | "task" | "day";
+  kind: "event" | "task" | "day" | "nudge";
   /** What it is about: event key, task id, or the day. */
   ref: string;
 }
@@ -115,4 +115,61 @@ export function planAlerts(
     }
   }
   return out.sort((a, b) => a.at - b.at).slice(0, limit);
+}
+
+// ---------------------------------------------------------------- promemoria delle attività di oggi
+
+/** Ogni quanto ricordare le attività di oggi senza orario (0 = mai), e in che fascia di ore. */
+export interface NudgeSettings {
+  /** Minuti tra un promemoria e l'altro (15, 30, 60, 120, 180); 0 = spento. */
+  nudgeEvery: number;
+  /** Prima ora (compresa) e ultima ora (compresa, alle :00) in cui ricordarle. */
+  nudgeFrom: number;
+  nudgeTo: number;
+}
+
+export const DEFAULT_NUDGE: NudgeSettings = { nudgeEvery: 0, nudgeFrom: 9, nudgeTo: 21 };
+
+/** La priorità come la scrivi sulla carta (!!! p1, !! p2, ! p3). */
+const PRIO_WORD: Record<number, string> = { 1: "!!!", 2: "!!", 3: "!" };
+
+/**
+ * Le attività di quel giorno ancora da fare e senza orario (anche quelle rimaste indietro), la più urgente per prima:
+ * prima la priorità, poi quella in ritardo da più tempo.
+ */
+export function urgentOrder(tasks: VaultTask[], day: string): VaultTask[] {
+  return tasks
+    .filter((t) => !t.done && !t.time && t.date && t.date <= day)
+    .sort((a, b) => a.priority - b.priority || (a.date as string).localeCompare(b.date as string));
+}
+
+/**
+ * I promemoria periodici delle attività di oggi: a ogni scadenza (allineata all'orologio, dentro la fascia di ore)
+ * un avviso con l'attività più urgente come titolo. Niente se non c'è niente da fare. Al massimo `limit` (iOS ne
+ * tiene 64 in tutto: li si programma di nuovo a ogni cambiamento).
+ */
+export function planNudges(tasks: VaultTask[], s: NudgeSettings, now: number, limit = 24): PlannedAlert[] {
+  const every = Math.round(s.nudgeEvery);
+  if (!(every >= 5) || limit <= 0) return [];
+  const from = Math.max(0, Math.min(23, s.nudgeFrom)) * 60;
+  const to = Math.max(0, Math.min(24, s.nudgeTo)) * 60;
+  const out: PlannedAlert[] = [];
+  for (let d = 0; d < 3 && out.length < limit; d++) {
+    const base = new Date(now);
+    base.setHours(0, 0, 0, 0);
+    base.setDate(base.getDate() + d);
+    const day = ymdOf(base);
+    const list = urgentOrder(tasks, day);
+    if (!list.length) continue;
+    const top = list[0];
+    const bits = [PRIO_WORD[top.priority], top.date && top.date < day ? "in ritardo" : ""].filter(Boolean);
+    bits.push(list.length > 1 ? `e altre ${list.length - 1} da fare oggi` : "da fare oggi");
+    const body = bits.join(" · ");
+    for (let m = from; m <= to && out.length < limit; m += every) {
+      const at = new Date(base.getFullYear(), base.getMonth(), base.getDate(), Math.floor(m / 60), m % 60).getTime();
+      if (at <= now + 30_000) continue;
+      out.push({ id: `np-${hash(`nudge|${at}|${top.title}|${body}`)}`, at, title: top.title, body, kind: "nudge", ref: day });
+    }
+  }
+  return out;
 }

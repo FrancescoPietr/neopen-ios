@@ -47,6 +47,9 @@ public struct NeoAttributes: ActivityAttributes {
     public var highlight: String?
     public var bg1: String?
     public var bg3: String?
+    /// Promemoria: per qualche secondo la scheda mostra in grande solo l'attività più urgente (e una riga sotto).
+    public var spotlight: String?
+    public var spotlightNote: String?
   }
 
   public var kind: String

@@ -4,7 +4,7 @@
 // the look change. Ticks made on the widget (toggles.json) are applied to the vault first.
 import { AppState } from "react-native";
 import NeoPenBle from "../../modules/neopen-ble";
-import { ReminderEvent } from "../core/reminders";
+import { PlannedAlert, ReminderEvent } from "../core/reminders";
 import { comingEvents, joinLink, todayTasks, uniqueEvents } from "../core/lockCard";
 import { VaultTask, ymd } from "../core/tasks";
 import { drawings } from "../ui/theme/drawings";
@@ -114,6 +114,8 @@ function baseState() {
 
 /** One update of the lock screen card at a time: two at once both found no card and both started one. */
 let liveQueue: Promise<void> = Promise.resolve();
+/** La scheda come è stata mandata l'ultima volta (per i promemoria: in grande per un momento, poi com'era). */
+let lastLive: { id: string; json: string; stale: number } | null = null;
 
 function updateLive(tasks: VaultTask[], events: CalEvent[], onScreen: boolean): Promise<void> {
   const next = liveQueue.then(() => updateLiveNow(tasks, events, onScreen)).catch(() => undefined);
@@ -122,7 +124,10 @@ function updateLive(tasks: VaultTask[], events: CalEvent[], onScreen: boolean): 
 }
 
 async function updateLiveNow(tasks: VaultTask[], events: CalEvent[], onScreen: boolean): Promise<void> {
-  if (!NeoPenBle.liveEnabled()) return;
+  if (!NeoPenBle.liveEnabled()) {
+    lastLive = null;
+    return;
+  }
   const s = alerts.get();
   const LIVE_TASKS = 24;
   const existing = NeoPenBle.liveList();
@@ -140,6 +145,7 @@ async function updateLiveNow(tasks: VaultTask[], events: CalEvent[], onScreen: b
   const t = s.todayCard ? todayTasks(tasks) : { open: [], done: 0, total: 0 };
   if (!evs.length && !t.open.length) {
     if (cur) await NeoPenBle.liveEnd(cur.id, 0);
+    lastLive = null;
     return;
   }
   const subtitle = s.todayCard && t.total ? `${t.done} di ${t.total} fatte` : evs.length === 1 ? "1 impegno" : `${evs.length} impegni`;
@@ -170,7 +176,67 @@ async function updateLiveNow(tasks: VaultTask[], events: CalEvent[], onScreen: b
   const json = JSON.stringify(state);
   // the card can't be updated any more (ended by iOS meanwhile): a new one in its place, still only one
   const updated = cur ? await NeoPenBle.liveUpdate(cur.id, json, stale) : false;
-  if (!updated && onScreen) await NeoPenBle.liveStart("today", json, stale);
+  if (updated && cur) lastLive = { id: cur.id, json, stale };
+  else if (onScreen) {
+    const id = await NeoPenBle.liveStart("today", json, stale);
+    lastLive = id && !id.startsWith("errore") ? { id, json, stale } : null;
+  } else lastLive = null;
+}
+
+// ---------------------------------------------------------------- promemoria delle attività di oggi
+
+let spotTimer: ReturnType<typeof setTimeout> | null = null;
+const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/**
+ * Il prossimo promemoria. Arriva comunque come avviso (programmato con iOS, anche ad app chiusa); se a quell'ora
+ * l'app è sveglia in sottofondo, lo fa invece la scheda sullo schermo bloccato: si accende e vibra come un avviso,
+ * mostra in grande solo l'attività più urgente per qualche secondo, poi torna la scheda di sempre.
+ */
+function armSpotlight(plan: PlannedAlert[]): void {
+  if (spotTimer) clearTimeout(spotTimer);
+  spotTimer = null;
+  const next = plan.find((a) => a.kind === "nudge" && a.at > Date.now() + 5000);
+  if (!next) return;
+  spotTimer = setTimeout(() => {
+    spotTimer = null;
+    void spotlight(next, plan);
+  }, next.at - Date.now() - 3000);
+}
+
+async function spotlight(a: PlannedAlert, plan: PlannedAlert[]): Promise<void> {
+  // in ritardo (l'app dormiva: l'avviso l'ha già fatto), app aperta (le attività sono lì), nessuna scheda: com'è
+  const card = lastLive;
+  if (Date.now() > a.at || AppState.currentState === "active" || !card || typeof NeoPenBle.liveAlert !== "function") {
+    armSpotlight(plan);
+    return;
+  }
+  const task = NeoPenBle.beginBackgroundTask("promemoria");
+  try {
+    await alerts.cancelNudge(a.id);
+    const big = JSON.stringify({ ...JSON.parse(card.json), spotlight: a.title, spotlightNote: a.body });
+    let ok = false;
+    liveQueue = liveQueue.then(async () => {
+      ok = await NeoPenBle.liveAlert!(card.id, big, card.stale, a.title, a.body);
+    }).catch(() => undefined);
+    await liveQueue;
+    // la scheda non c'è più: l'avviso normale, subito
+    if (!ok) {
+      await alerts.ring(a);
+      return;
+    }
+    await wait(10_000);
+    liveQueue = liveQueue.then(async () => {
+      const now = lastLive;
+      if (now) await NeoPenBle.liveUpdate(now.id, now.json, now.stale);
+    }).catch(() => undefined);
+    await liveQueue;
+  } catch {
+    /* il prossimo andrà meglio */
+  } finally {
+    NeoPenBle.endBackgroundTask(task);
+    armSpotlight(plan);
+  }
 }
 
 async function run(onScreen: boolean): Promise<void> {
@@ -189,12 +255,13 @@ async function run(onScreen: boolean): Promise<void> {
     /* widgets: next time */
   }
   const remEvents: ReminderEvent[] = events.map((e) => ({ key: eventKey(e), title: e.title, start: e.start.getTime(), end: e.end.getTime(), allDay: e.allDay }));
-  await alerts.schedule(tasks, remEvents);
+  const plan = await alerts.schedule(tasks, remEvents);
   try {
     await updateLive(tasks, events, onScreen);
   } catch {
     /* Live Activities: next time */
   }
+  armSpotlight(plan);
 }
 
 /** Updates widgets, alerts and Live Activities (soon: changes close together are done once). */

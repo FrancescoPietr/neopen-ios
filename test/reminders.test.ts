@@ -45,3 +45,40 @@ test("alerts: events before, timed tasks at the time, own times, one summary of 
   assert.equal(planAlerts(tasks, events, DEFAULT_REMINDERS, { e3: [60, 0] }, now)[0].id, a[0].id);
   assert.deepEqual(planAlerts(tasks, events, { ...DEFAULT_REMINDERS, on: false }, {}, now), []);
 });
+
+test("nudges: every N minutes in the hours chosen, the most urgent task as title, nothing when all is done", async () => {
+  const { planNudges, urgentOrder } = await import("../src/core/reminders");
+  const list = parseTasks(
+    [
+      "- [ ] comprare regalo Amedeo 📅 2026-10-26",
+      "- [ ] comprare regalo Nene ⏫ 📅 2026-10-26",
+      "- [ ] inviare preventivo 🔼 📅 2026-10-25",
+      "- [ ] 18:00 palestra 📅 2026-10-26",
+      "- [x] fatto 📅 2026-10-26",
+      "- [ ] domani 📅 2026-10-27",
+    ].join("\n"),
+    { path: "@app/Attività.md" }
+  );
+  assert.deepEqual(urgentOrder(list, "2026-10-26").map((t) => t.title), ["comprare regalo Nene", "inviare preventivo", "comprare regalo Amedeo"]);
+  const at10 = new Date(2026, 9, 26, 10, 10).getTime();
+  const n = planNudges(list, { nudgeEvery: 60, nudgeFrom: 9, nudgeTo: 12 }, at10);
+  // today 11:00 and 12:00, tomorrow 9..12 (the late ones are still there tomorrow)
+  assert.deepEqual(n.map((x) => new Date(x.at).toTimeString().slice(0, 5) + " " + x.ref), [
+    "11:00 2026-10-26",
+    "12:00 2026-10-26",
+    "09:00 2026-10-27",
+    "10:00 2026-10-27",
+    "11:00 2026-10-27",
+    "12:00 2026-10-27",
+    "09:00 2026-10-28",
+    "10:00 2026-10-28",
+    "11:00 2026-10-28",
+    "12:00 2026-10-28",
+  ]);
+  assert.equal(n[0].title, "comprare regalo Nene");
+  assert.equal(n[0].body, "!! · e altre 2 da fare oggi");
+  assert.ok(n.every((x) => x.kind === "nudge" && x.id.startsWith("np-")));
+  assert.equal(planNudges(list, { nudgeEvery: 15, nudgeFrom: 9, nudgeTo: 21 }, at10, 24).length, 24, "at most the limit");
+  assert.deepEqual(planNudges(list, { nudgeEvery: 0, nudgeFrom: 9, nudgeTo: 21 }, at10), [], "off");
+  assert.deepEqual(planNudges(list.map((t) => ({ ...t, done: true })), { nudgeEvery: 30, nudgeFrom: 9, nudgeTo: 21 }, at10), [], "all done");
+});

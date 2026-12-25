@@ -55,6 +55,19 @@ export function OffsetChips({ value, onChange, options = OFFSETS }: { value: num
   );
 }
 
+const NUDGE_EVERY = [0, 15, 30, 60, 120, 180];
+const everyLabel = (m: number) => (m < 60 ? `${m} minuti` : m === 60 ? "ora" : `${m / 60} ore`);
+
+function Chip({ label, on, seed, onPress }: { label: string; on: boolean; seed: string; onPress: () => void }) {
+  return (
+    <Pressable onPress={onPress}>
+      <HandFrame style={st.chip} color={on ? T.accent : T.line} weight={on ? 1.5 : 1} fill={on ? T.accent + "26" : undefined} seed={seed}>
+        <Text style={[st.chipText, on && { color: T.accent }]}>{label}</Text>
+      </HandFrame>
+    </Pressable>
+  );
+}
+
 export function AlertsScreen({ onBack }: { onBack: () => void }) {
   useAlerts();
   const s = alerts.get();
@@ -121,6 +134,37 @@ export function AlertsScreen({ onBack }: { onBack: () => void }) {
                   />
                 </HandFrame>
               </View>
+            </Section>
+
+            <Section
+              title="Promemoria delle attività"
+              footer={
+                s.nudgeEvery
+                  ? `Dalle ${s.nudgeFrom} alle ${s.nudgeTo}, ogni ${everyLabel(s.nudgeEvery)}, il telefono vibra e si accende con l'attività di oggi più urgente scritta in grande (prima le !!!, poi quelle rimaste indietro). Solo se c'è ancora qualcosa da fare e non con l'app aperta. Se l'app è sveglia, è la scheda sullo schermo bloccato a ingrandirsi per qualche secondo; altrimenti arriva come avviso (ne resta solo l'ultimo).`
+                  : "Ogni tanto il telefono vibra e ti mostra in grande l'attività di oggi più urgente: le attività senza orario non hanno un avviso loro."
+              }
+            >
+              <View style={st.chips}>
+                {NUDGE_EVERY.map((m) => (
+                  <Chip key={m} label={m ? `Ogni ${everyLabel(m)}` : "Mai"} on={s.nudgeEvery === m} seed={`ne${m}`} onPress={() => alerts.set({ nudgeEvery: m })} />
+                ))}
+              </View>
+              {s.nudgeEvery ? (
+                <>
+                  <Text style={st.hint}>Dalle</Text>
+                  <View style={[st.chips, { paddingTop: 0 }]}>
+                    {[6, 7, 8, 9, 10].map((h) => (
+                      <Chip key={h} label={`${h}:00`} on={s.nudgeFrom === h} seed={`nf${h}`} onPress={() => alerts.set({ nudgeFrom: h })} />
+                    ))}
+                  </View>
+                  <Text style={st.hint}>Alle</Text>
+                  <View style={[st.chips, { paddingTop: 0 }]}>
+                    {[18, 19, 20, 21, 22, 23].map((h) => (
+                      <Chip key={h} label={`${h}:00`} on={s.nudgeTo === h} seed={`nt${h}`} onPress={() => alerts.set({ nudgeTo: h })} />
+                    ))}
+                  </View>
+                </>
+              ) : null}
             </Section>
           </>
         ) : null}

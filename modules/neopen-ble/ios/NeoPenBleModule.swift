@@ -155,6 +155,11 @@ public class NeoPenBleModule: Module {
       await LiveActivities.update(id: id, json: json, stale: stale)
     }
 
+    /// Promemoria: aggiorna la scheda come un avviso (schermo acceso, vibrazione/suono).
+    AsyncFunction("liveAlert") { (id: String, json: String, stale: Double, title: String, body: String) async -> Bool in
+      await LiveActivities.alert(id: id, json: json, stale: stale, title: title, body: body)
+    }
+
     AsyncFunction("liveEnd") { (id: String, dismissAt: Double) async in
       await LiveActivities.end(id: id, dismissAt: dismissAt)
     }

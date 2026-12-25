@@ -71,6 +71,15 @@ enum LiveActivities {
     return true
   }
 
+  /// Promemoria: aggiorna la scheda e la fa "suonare" come un avviso (lo schermo si accende, il telefono vibra/suona).
+  static func alert(id: String, json: String, stale: Double, title: String, body: String) async -> Bool {
+    guard #available(iOS 16.2, *), let state = decode(json) else { return false }
+    guard let a = Activity<NeoAttributes>.activities.first(where: { $0.id == id }), a.activityState == .active || a.activityState == .stale else { return false }
+    let config = AlertConfiguration(title: LocalizedStringResource(stringLiteral: title), body: LocalizedStringResource(stringLiteral: body), sound: .default)
+    await a.update(ActivityContent(state: state, staleDate: stale > 0 ? Date(timeIntervalSince1970: stale / 1000) : nil), alertConfiguration: config)
+    return true
+  }
+
   /// Ends it; it stays on the lock screen until `dismissAt` (ms; 0 = right away).
   static func end(id: String, dismissAt: Double) async {
     guard #available(iOS 16.2, *) else { return }

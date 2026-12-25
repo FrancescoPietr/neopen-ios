@@ -33,7 +33,7 @@ struct NeoLiveActivity: Widget {
           }
         }
         DynamicIslandExpandedRegion(.center) {
-          Text(s.kind == "event" ? s.title : next?.title ?? "Oggi").font(theme.font(17, bold: true)).lineLimit(1)
+          Text(s.spotlight ?? (s.kind == "event" ? s.title : next?.title ?? "Oggi")).font(theme.font(17, bold: true)).lineLimit(1)
         }
         DynamicIslandExpandedRegion(.trailing) {
           if s.kind == "event" {
@@ -237,7 +237,9 @@ struct LockView: View {
   let stale: Bool
   var body: some View {
     let theme = LiveTheme(state: state)
-    if state.kind == "today" {
+    if state.kind == "today", let spot = state.spotlight, !spot.isEmpty {
+      SpotlightView(title: spot, note: state.spotlightNote ?? "", subtitle: state.subtitle, theme: theme)
+    } else if state.kind == "today" {
       let events = state.comingEvents(Date())
       let tasks = state.items.filter { !$0.done }
       // the lock screen gives at most ~160 points: the appointments (at most 2 when there are tasks), then ALL the
@@ -327,5 +329,33 @@ struct LockView: View {
       }
       .padding(16)
     }
+  }
+}
+
+/// Promemoria: per qualche secondo la scheda mostra solo l'attività più urgente, in grande; poi torna com'era.
+struct SpotlightView: View {
+  let title: String
+  let note: String
+  let subtitle: String
+  let theme: LiveTheme
+  var body: some View {
+    VStack(alignment: .leading, spacing: 6) {
+      HStack {
+        LiveTitle(text: "Da fare", theme: theme)
+        Spacer()
+        Text(subtitle).font(theme.font(14)).foregroundStyle(theme.accent)
+      }
+      Text(title)
+        .font(theme.font(30, bold: true))
+        .foregroundStyle(theme.ink)
+        .lineLimit(3)
+        .minimumScaleFactor(0.6)
+        .frame(maxWidth: .infinity, alignment: .leading)
+      if !note.isEmpty {
+        Text(note).font(theme.font(14)).foregroundStyle(theme.soft).lineLimit(1)
+      }
+    }
+    .padding(.horizontal, 16)
+    .padding(.vertical, 14)
   }
 }
