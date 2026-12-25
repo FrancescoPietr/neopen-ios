@@ -55,6 +55,9 @@ final class PenBluetooth: NSObject, @unchecked Sendable {
   private var dropped = Set<UUID>()
   /// Penne Neo che non sono la tua (MAC diverso): non le si collega più.
   private var ignored = Set<UUID>()
+  /// Tempo chiesto a iOS per i 4 secondi tra lo spegnimento della penna e la nuova richiesta di collegamento:
+  /// senza, con l'app in sottofondo iOS poteva sospenderla prima e la richiesta non partiva più.
+  private var rearmTask: UIBackgroundTaskIdentifier = .invalid
 
   var penName: String? { UserDefaults.standard.string(forKey: Self.penNameKey) }
   var hasPen: Bool { knownID != nil }
@@ -72,6 +75,23 @@ final class PenBluetooth: NSObject, @unchecked Sendable {
       CBCentralManagerOptionRestoreIdentifierKey: Self.restoreID,
       CBCentralManagerOptionShowPowerAlertKey: true,
     ])
+    // app aperta mentre si aspetta la penna: si rinnovano richiesta di collegamento e ricerca
+    NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+      self?.renewWait()
+    }
+  }
+
+  /// Rinnova la richiesta di collegamento e la ricerca per servizio (se si sta aspettando la penna).
+  private func renewWait() {
+    guard let central, central.state == .poweredOn, hasPen, state == "waiting" else { return }
+    watching = false
+    waitForPen()
+  }
+
+  private func endRearmTask() {
+    guard rearmTask != .invalid else { return }
+    UIApplication.shared.endBackgroundTask(rearmTask)
+    rearmTask = .invalid
   }
 
   // ---------------------------------------------------------------- events for JavaScript
@@ -227,6 +247,9 @@ extension PenBluetooth: CBCentralManagerDelegate {
     if central.state != .poweredOn { watching = false }
     switch central.state {
     case .poweredOn:
+      // (dopo che iOS ha riaperto l'app la ricerca la si chiede di nuovo invece di darla per attiva: chiederla
+      // di nuovo non fa danni, darla per attiva quando non lo è lasciava la penna nuova senza nessuno a cercarla)
+      if state != "searching" { watching = false }
       if hasPen { waitForPen() } else if state != "searching" { state = "noPen" }
     case .poweredOff:
       state = "bluetoothOff"
@@ -258,7 +281,12 @@ extension PenBluetooth: CBCentralManagerDelegate {
         central.connect(self.peripheral ?? peripheral, options: nil)
         return
       }
-      guard !name.isEmpty, name == penName else { return }
+      // Con l'app in sottofondo o il telefono bloccato iOS cerca "in passivo" e non legge il nome (la penna lo manda
+      // nella risposta alla scansione): una penna col servizio della penna ma senza nome la si collega lo stesso.
+      // Se non è la tua, il controllo del MAC appena collegata la lascia (rejectPen) e non la si riprova più.
+      // (con l'app davanti invece si aspetta il nome, che arriva subito: così non si prende per sbaglio un'altra penna)
+      let nameless = name.isEmpty && UIApplication.shared.applicationState != .active
+      guard nameless || (!name.isEmpty && name == penName) else { return }
       stopWatching()
       if let old = self.peripheral {
         dropped.insert(old.identifier)
@@ -267,7 +295,9 @@ extension PenBluetooth: CBCentralManagerDelegate {
       dropped.remove(peripheral.identifier)
       previousID = knownID
       knownID = peripheral.identifier
-      log("Penna accesa (si presenta con un identificativo nuovo): la collego.")
+      log(nameless
+        ? "Penna accesa (identificativo nuovo, nome non letto col telefono in sottofondo): la collego e controllo che sia la tua."
+        : "Penna accesa (si presenta con un identificativo nuovo): la collego.")
       self.peripheral = peripheral
       peripheral.delegate = self
       central.connect(peripheral, options: nil)
@@ -317,7 +347,12 @@ extension PenBluetooth: CBCentralManagerDelegate {
         self.watchForPen()
       }
       if penOff {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 4, execute: rearm)
+        endRearmTask()
+        rearmTask = UIApplication.shared.beginBackgroundTask(withName: "neopen.rearm") { [weak self] in self?.endRearmTask() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
+          rearm()
+          self?.endRearmTask()
+        }
       } else {
         rearm()
       }

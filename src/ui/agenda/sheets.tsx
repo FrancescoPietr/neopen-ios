@@ -18,12 +18,17 @@ function Sheet({ visible, title, onClose, right, children }: { visible: boolean;
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
       <Paper>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+        {/* Chiudi · titolo · azione: i due bottoni restano interi, il titolo sta in mezzo e si rimpicciolisce se non c'è posto */}
         <View style={st.bar}>
-          <Pressable onPress={onClose} hitSlop={12}>
-            <Text style={st.barBtn}>Chiudi</Text>
+          <Pressable onPress={onClose} hitSlop={12} style={st.barSide}>
+            <Text style={st.barBtn} numberOfLines={1}>
+              Chiudi
+            </Text>
           </Pressable>
-          <Text style={st.barTitle}>{title}</Text>
-          <View style={{ minWidth: 60, alignItems: "flex-end" }}>{right}</View>
+          <Text style={st.barTitle} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>
+            {title}
+          </Text>
+          <View style={[st.barSide, { alignItems: "flex-end" }]}>{right}</View>
         </View>
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 40 }}>
           {children}
@@ -62,8 +67,10 @@ export function QuickAddSheet({ visible, onClose, date, only }: { visible: boole
   const q = useMemo(() => {
     const p = parseQuickAdd(text, today());
     if (!p.date && date) p.date = date;
+    // un'attività scritta qui senza giorno va nella giornata di oggi (con la penna resta com'era)
+    if (!p.date && kind === "task") p.date = today();
     return p;
-  }, [text, date]);
+  }, [text, date, kind]);
   const writable = a.calendars.filter((c) => c.writable);
   const canSave = q.title.length > 0 && (kind === "task" || !!q.date);
 
@@ -427,9 +434,10 @@ function EventReminders({ ev }: { ev: CalEvent }) {
 const dayKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
 const st = themed(() => StyleSheet.create({
-  bar: { height: 52, flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 16 },
+  bar: { height: 52, flexDirection: "row", alignItems: "center", paddingHorizontal: 16, gap: 12 },
+  barSide: { flexShrink: 0, minWidth: 60 },
   barBtn: { fontSize: 18, color: C.blue, minWidth: 60 },
-  barTitle: { fontSize: 19, fontWeight: "700", color: C.text },
+  barTitle: { flex: 1, fontSize: 19, fontWeight: "700", color: C.text, textAlign: "center" },
   card: { marginHorizontal: 12, marginTop: 8 },
   bigInput: { fontSize: 18, color: C.text, padding: 14, minHeight: 56 },
   input: { fontSize: 16, color: C.text, paddingHorizontal: 14, paddingVertical: 12 },

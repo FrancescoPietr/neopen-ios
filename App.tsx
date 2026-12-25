@@ -102,7 +102,8 @@ export default function App() {
   const agendaTab = tab === "tasks" || tab === "calendar";
   const contextDay = tab === "calendar" || (wide && agendaTab) ? day : null;
   // the + button: on the tasks and on a day of the calendar (the month has its own «+ Nuovo»)
-  const showFab = (wide && agendaTab) || tab === "tasks" || (tab === "calendar" && !!day);
+  // il + in basso a destra, uguale in Attività e nel Calendario (mese e giorno)
+  const showFab = (wide && agendaTab) || tab === "tasks" || tab === "calendar";
   const tabs = wide ? WIDE_TABS : TABS;
   const tabOn = (id: Tab) => (wide && id === "tasks" ? agendaTab : tab === id);
   // la prima volta: cosa fa l'app e come prepararla (si può rivedere da Impostazioni)

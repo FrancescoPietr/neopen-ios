@@ -118,9 +118,6 @@ function MonthScreen({
             <Pressable onPress={() => go(1)} hitSlop={12}>
               <Glyph name="nav.next" size={22} color={C.accent} weight={1.3} />
             </Pressable>
-            <Pressable onPress={onAdd} hitSlop={10}>
-              <Glyph name="add" size={20} color={C.accent} weight={1.5} />
-            </Pressable>
           </View>
         }
       />
