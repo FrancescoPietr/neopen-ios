@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { diffPenTimed, isPenAppointment, penBlockLines, penTimedTasks } from "../src/core/follow";
 import { parseTasks } from "../src/core/tasks";
+import { sameTitle } from "../src/core/similar";
 
 const daily = (body: string) => `# venerdì\n\n### Attività\n\n<!-- neopen:testo:3_27_746_14 -->\n${body}\n<!-- /neopen:testo:3_27_746_14 -->\n- [ ] 18:00 fuori dal blocco\n`;
 const read = (text: string, path = "Daily/2026-10-23.md") =>
@@ -77,4 +78,27 @@ test("follow: time moved from one task to another, a time struck through, a tick
   const blocks = penBlockLines([{ path, text }]);
   const tasks = parseTasks(text, { path, dailyDate: "2026-10-23" });
   assert.deepEqual(tasks.filter((t) => !isPenAppointment(t, blocks)).map((t) => t.title), ["lavoro", "fuori dal blocco"]);
+});
+
+test("follow: a tick never moves or deletes the appointment, even if the row is read again differently (treno per Fasano, 25/12)", () => {
+  const before = read(daily("- [ ] 15:45 treno per Fasano il 27 📅 2026-10-27"));
+  // ticked and read again with another day and time → done where it was, not moved to the 26th
+  assert.deepEqual(diffPenTimed(before, read(daily("- [x] 15:00 treno per Fasano il 27 📅 2026-10-26")), 6, "2026-10-23"), [
+    { kind: "done", title: "treno per Fasano il 27", date: "2026-10-27", time: "15:45" },
+  ]);
+  // ticked and read again without the time → done, not deleted
+  const path = "Daily/2026-10-23.md";
+  const text = daily("- [x] treno per Fasano il 27");
+  const ticked = parseTasks(text, { path, dailyDate: "2026-10-23" });
+  const isTicked = (b: { title: string; file: string }) => ticked.some((t) => t.done && t.file === b.file && sameTitle(t.title, b.title));
+  assert.deepEqual(diffPenTimed(before, read(text), 6, "2026-10-23", 10, isTicked), [
+    { kind: "done", title: "treno per Fasano il 27", date: "2026-10-27", time: "15:45" },
+  ]);
+  // an open task read again with a new time and a ticked copy beside it → done, and the copy is not created
+  assert.deepEqual(
+    diffPenTimed(before, read(daily("- [ ] 15:00 treno per Fasano il 27 📅 2026-10-26")), 6, "2026-10-23", 10, () => true),
+    [{ kind: "done", title: "treno per Fasano il 27", date: "2026-10-27", time: "15:45" }]
+  );
+  // without a tick it still moves (a new time written beside the struck one)
+  assert.equal(diffPenTimed(before, read(daily("- [ ] 16:30 treno per Fasano il 27 📅 2026-10-27")), 6, "2026-10-23")[0].kind, "move");
 });

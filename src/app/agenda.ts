@@ -553,7 +553,9 @@ class Agenda {
     const now = penTimedTasks(files, this.all);
     const prev = readJson<{ list: PenTimed[] | null }>(FOLLOW_FILE, { list: null }).list;
     // the first reading only sets the starting point (nothing already in the notes is created again)
-    const changes = prev ? diffPenTimed(prev, now, 6, ymd(new Date())) : [];
+    // (spuntata ora nella sua nota, anche se riletta senza l'ora o con un'altra: è fatta, non spostata né cancellata)
+    const ticked = (b: PenTimed) => this.all.some((t) => t.done && t.file === b.file && sameTitle(t.title, b.title));
+    const changes = prev ? diffPenTimed(prev, now, 6, ymd(new Date()), 10, ticked) : [];
     if (changes.length) {
       const p = await Cal.getCalendarPermissions();
       // without the calendar: tried again later (the old reading is kept)
@@ -602,6 +604,14 @@ class Agenda {
     const from = at(c.date, c.time);
     const hits = await penEvents(from, c.title);
     if (!hits.length) return;
+    if (c.kind === "done") {
+      for (const h of hits) {
+        if (/^\s*✓/.test(h.title ?? "")) continue;
+        await (await Cal.ExpoCalendarEvent.get(h.id)).update({ title: `✓ ${clean(h.title)}` });
+      }
+      this.log(`«${c.title}» ${when(from)}: spuntata sulla carta → fatta (resta al suo posto nel calendario).`);
+      return;
+    }
     if (c.kind === "delete") {
       for (const h of hits) await (await Cal.ExpoCalendarEvent.get(h.id)).delete();
       this.log(`«${c.title}» ${when(from)}: cancellata sulla carta → tolta anche dal calendario.`);

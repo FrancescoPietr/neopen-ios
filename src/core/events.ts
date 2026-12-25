@@ -19,7 +19,7 @@ For each task write {title, start, end, date, done}:
 - title: the task text as written, WITHOUT the box, the time and the day words (read cursive word by word with the sentence context; keep #tags).
 - start: "HH:MM" (24h) if a time is written ("alle 15", "15:30", "ore 9", "h 18", "dalle 9 alle 11"), else "".
 - end: "HH:MM" for a time range, else "".
-- date: "YYYY-MM-DD" if a day is written ("oggi", "domani", "dopodomani", a weekday, "17/10"), computed from TODAY given below (a weekday means the next one, today included); else "".
+- date: "YYYY-MM-DD" if a day is written ("oggi", "domani", "dopodomani", a weekday, "17/10", "il 27", "27 dicembre"), computed from TODAY given below (a weekday means the next one, today included; "il 27" alone is the 27th of this month, or of next month if it is already past); else "".
 - done: true if its box is ticked or crossed (in any ink), else false.
 Plain notes, lists without boxes and drawings are not tasks. If there are none, tasks is [].
 TAGS ARE NOT TASKS: a "#" (two pairs of crossed lines, like a hash or a small grid, often drawn big and fast) followed by a word is a TAG that says what the page or the note is about (e.g. "#taccuino", "#task", "#cinema"), never a box: a line with "#word" is NOT a task, even if the "#" looks like a crossed box. A task box is a closed square (four sides), empty, ticked or crossed, followed by an action. A word right after a "#" that is one of the author's tags (listed below) is always a tag.`;
