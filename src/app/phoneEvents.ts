@@ -55,6 +55,8 @@ const realTime = (t: number) => t > 1_000_000_000_000;
 
 export interface PhoneEventsConfig {
   enabled: boolean;
+  /** «Non uso Obsidian»: senza vault le attività vanno tra quelle dell'app. */
+  appOnly?: boolean;
   apiKey: string;
   /** iPhone calendars for the events (none = the default one). */
   calendarIds: string[];
@@ -317,7 +319,9 @@ export class PhoneEvents {
       // 1) tasks without a time → daily notes
       const todos = items.filter((f) => f.todos.length);
       if (todos.length) {
-        if (!agenda.vaultName()) {
+        if (!agenda.vaultName() && this.config().appOnly) {
+          await this.writeAppTodos(todos, made);
+        } else if (!agenda.vaultName()) {
           keep.push(...todos.map((f) => ({ ...f, events: [], ticks: [] })));
           this.tellOnce("vault", "Attività dalla penna in attesa: scegli la cartella del vault (Oggi → Scegli la cartella) e le aggiungo.");
         } else {
@@ -333,7 +337,7 @@ export class PhoneEvents {
       // 3) ticks on the paper → task done in the vault, "✓" on the calendar event (after 1 and 2: a task written and
       //    ticked in one go is found too)
       for (const f of items.filter((x) => x.ticks?.length)) {
-        if (!agenda.vaultName()) {
+        if (!agenda.vaultName() && !this.config().appOnly) {
           keep.push({ ...f, todos: [], events: [] });
           continue;
         }
@@ -395,6 +399,30 @@ export class PhoneEvents {
       this.log(`${list.map((t) => `«${t.title}»${t.date && t.date !== day ? ` (📅 ${t.date})` : ""}`).join(", ")} → attività (nota del giorno ${note}).`);
     }
     return left;
+  }
+
+  /** Senza Obsidian: le attività senza orario tra quelle dell'app (le stesse che aggiungi col +). */
+  private async writeAppTodos(items: Found[], made: Set<string>): Promise<void> {
+    const tasks = await agenda.freshTasks();
+    for (const f of items) {
+      const day = localDay(f.writtenAt);
+      const label = keyLabel(keyOf(f.page));
+      for (const t of f.todos) {
+        const due = t.date || day;
+        const key = `t|${looseTitle(t.title)}|${due}`;
+        const bang = splitBangs(t.title);
+        const title = bang?.text || t.title;
+        const there = tasks.find((x) => sameTitle(x.title, title) && (!x.date || Math.abs(parseYmd(x.date).getTime() - parseYmd(due).getTime()) <= 3 * 86_400_000));
+        if (made.has(key) || there) {
+          made.add(key);
+          continue;
+        }
+        const ok = await agenda.addTask({ title, date: due, time: null, end: null, recurrence: null, priority: bang?.priority ?? 4, labels: [], project: null, matched: [] });
+        if (!ok) continue;
+        made.add(key);
+        this.log(`${label}: «${title}» → attività.`);
+      }
+    }
   }
 
   private async writeTicks(f: Found, made: Set<string>): Promise<void> {

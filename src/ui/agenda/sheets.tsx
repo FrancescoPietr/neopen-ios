@@ -11,6 +11,7 @@ import { Priority, VaultTask, addDays, nextOccurrence } from "../../core/tasks";
 import { C, Chip, JoinButton, PRIORITY_COLOR, PlaceLink, dayLabel, hm, today, useAgenda } from "./common";
 import { linkLabel } from "../../core/eventLinks";
 import { openJoin } from "../../app/openLinks";
+import { model } from "../../app/model";
 
 function Sheet({ visible, title, onClose, right, children }: { visible: boolean; title: string; onClose: () => void; right?: React.ReactNode; children: React.ReactNode }) {
   return (
@@ -46,17 +47,18 @@ const Label = ({ children }: { children: string }) => <Text style={st.label}>{ch
 
 // ---------------------------------------------------------------- quick add
 
-export function QuickAddSheet({ visible, onClose, date }: { visible: boolean; onClose: () => void; date?: string | null }) {
+export function QuickAddSheet({ visible, onClose, date, only }: { visible: boolean; onClose: () => void; date?: string | null; only?: "task" | "event" }) {
   const a = useAgenda();
+  const noObsidian = useSyncExternalStore(model.subscribe, () => model.getSnapshot().settings.obsidian === false);
   const [text, setText] = useState("");
-  const [kind, setKind] = useState<"task" | "event">("task");
+  const [kind, setKind] = useState<"task" | "event">(only ?? "task");
   const [calId, setCalId] = useState<string | null>(null);
   useEffect(() => {
     if (visible) {
       setText("");
-      setKind("task");
+      setKind(only ?? "task");
     }
-  }, [visible]);
+  }, [visible, only]);
   const q = useMemo(() => {
     const p = parseQuickAdd(text, today());
     if (!p.date && date) p.date = date;
@@ -107,14 +109,18 @@ export function QuickAddSheet({ visible, onClose, date }: { visible: boolean; on
         </View>
       </HandFrame>
 
-      <Label>Tipo</Label>
-      <View style={st.chipRow}>
-        <Chip label="Attività" on={kind === "task"} onPress={() => setKind("task")} />
-        <Chip label="Evento" on={kind === "event"} onPress={() => setKind("event")} />
-      </View>
+      {only ? null : (
+        <>
+          <Label>Tipo</Label>
+          <View style={st.chipRow}>
+            <Chip label="Attività" on={kind === "task"} onPress={() => setKind("task")} />
+            <Chip label="Evento" on={kind === "event"} onPress={() => setKind("event")} />
+          </View>
+        </>
+      )}
 
       {kind === "task" ? (
-        <Text style={st.hint}>Le attività aggiunte qui restano nell'app (non diventano note di Obsidian).</Text>
+        noObsidian ? null : <Text style={st.hint}>Le attività aggiunte qui restano nell'app (non diventano note di Obsidian).</Text>
       ) : (
         <>
           <Label>Calendario</Label>

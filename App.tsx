@@ -18,6 +18,7 @@ import { EventSheet, QuickAddSheet, TaskEditor } from "./src/ui/agenda/sheets";
 import { TasksScreen } from "./src/ui/agenda/tasks";
 import { HomeScreen, LogScreen, SettingsScreen } from "./src/ui/screens";
 import { warmInk } from "./src/app/inkReader";
+import { model } from "./src/app/model";
 
 type Tab = "tasks" | "calendar" | "pen";
 type PenScreen = "home" | "settings" | "log" | "look" | "alerts";
@@ -42,6 +43,8 @@ export default function App() {
   useSyncExternalStore(theme.subscribe, () => theme.version);
   const a = useAgenda();
   const [tab, setTab] = useState<Tab>("tasks");
+  // «non uso Obsidian»: niente richiesta del vault né cose di Obsidian
+  const noObsidian = useSyncExternalStore(model.subscribe, () => model.getSnapshot().settings.obsidian === false);
   const [pen, setPen] = useState<PenScreen>("home");
   const [task, setTask] = useState<VaultTask | null>(null);
   const [event, setEvent] = useState<CalEvent | null>(null);
@@ -133,7 +136,7 @@ export default function App() {
             <Text style={styles.errorText}>{a.error}</Text>
           </Pressable>
         ) : null}
-        {!a.vaultName && tab === "tasks" ? (
+        {!a.vaultName && !noObsidian && tab === "tasks" ? (
           <HandFrame style={styles.setup} seed="setup">
             <Text style={styles.setupTitle}>Collega il vault di Obsidian</Text>
             <Text style={styles.setupText}>
@@ -143,6 +146,9 @@ export default function App() {
               <HandFrame style={styles.setupBtn} color={C.accent} fill={C.accent + "26"} seed="setupbtn">
                 <Text style={styles.setupBtnText}>Scegli la cartella del vault</Text>
               </HandFrame>
+            </Pressable>
+            <Pressable onPress={() => model.update({ obsidian: false })} style={{ marginTop: 10 }}>
+              <Text style={[styles.setupText, { textAlign: "center", textDecorationLine: "underline" }]}>Non uso Obsidian</Text>
             </Pressable>
           </HandFrame>
         ) : null}
@@ -206,7 +212,8 @@ export default function App() {
           ))}
         </SafeAreaView>
 
-        <QuickAddSheet visible={adding} onClose={() => setAdding(false)} date={contextDay} />
+        {/* dal Calendario si aggiunge un evento, da Attività un'attività (su iPad, con le due insieme, si sceglie) */}
+        <QuickAddSheet visible={adding} onClose={() => setAdding(false)} date={contextDay} only={wide && agendaTab ? undefined : tab === "calendar" ? "event" : "task"} />
         <TaskEditor task={task} onClose={() => setTask(null)} />
         <EventSheet ev={event} onClose={() => setEvent(null)} />
       </SafeAreaView>

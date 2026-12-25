@@ -107,11 +107,24 @@ function PenStep() {
 
 function VaultStep() {
   const a = useSyncExternalStore(agenda.subscribe, agenda.getSnapshot);
+  const m = useSyncExternalStore(model.subscribe, model.getSnapshot);
+  const no = m.settings.obsidian === false;
   return (
     <>
       <Big>Il vault di Obsidian</Big>
       <Text style={st.body}>Le note, le attività e i nomi dei taccuini stanno lì. Scegli la cartella in File → Sul mio iPhone → Obsidian.</Text>
-      {a.vaultName ? <Action label={`Scelto: ${a.vaultName}`} onPress={() => void agenda.pickVault()} done /> : <Action label="Scegli la cartella" onPress={() => void agenda.pickVault()} />}
+      {a.vaultName ? (
+        <Action label={`Scelto: ${a.vaultName}`} onPress={() => void agenda.pickVault()} done />
+      ) : (
+        <Action
+          label="Scegli la cartella"
+          onPress={() => {
+            model.update({ obsidian: true });
+            void agenda.pickVault();
+          }}
+        />
+      )}
+      {a.vaultName ? null : <Action label={no ? "Non uso Obsidian: tutto resta nell'app" : "Non uso Obsidian"} onPress={() => model.update({ obsidian: false })} done={no} />}
     </>
   );
 }

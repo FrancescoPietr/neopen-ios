@@ -670,6 +670,29 @@ export function SettingsScreen() {
   return (
     <ScrollView style={s.screen} contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
       <Section
+        title="Obsidian"
+        footer={
+          st.obsidian === false
+            ? "Senza Obsidian: le attività scritte con la penna finiscono in Attività, qui nell'app; gli appuntamenti con l'orario nel calendario dell'iPhone. Le impostazioni di Obsidian non si vedono."
+            : "Note, attività scritte con la penna e nomi dei taccuini stanno nel vault di Obsidian. Se non usi Obsidian, spegni: tutto resta nell'app."
+        }
+      >
+        <Toggle
+          label="Uso Obsidian"
+          value={st.obsidian !== false}
+          onChange={(v) => {
+            model.update({ obsidian: v });
+            if (v && !vaultName)
+              void model.pickVault().then((n) => {
+                if (n) setVaultName(n);
+              });
+          }}
+        />
+      </Section>
+
+      {st.obsidian !== false ? (
+        <>
+      <Section
         title="Script del PC"
         footer="In Obsidian: Impostazioni → Neo Pen → «Lettura dall'iPhone» → «Crea la nota». Copia la nota e tocca «Incolla»."
       >
@@ -697,6 +720,9 @@ export function SettingsScreen() {
         {result ? <Text style={s.note}>{result}</Text> : null}
       </Section>
 
+        </>
+      ) : null}
+
       <Section
         title="Penna"
         footer={
@@ -719,15 +745,17 @@ export function SettingsScreen() {
 
       <PenOptions />
 
-      <Handwriting />
+      {st.obsidian !== false ? <Handwriting /> : null}
 
       <Section
         title="Penna → calendario e attività"
         footer={
           "Quando smetti di scrivere (penna spenta, o 2 minuti senza tratti) il telefono legge i tratti nuovi con Claude, anche a telefono bloccato e PC spento: " +
-          "le attività con un orario diventano eventi nel calendario dell'iPhone, le altre vanno nella nota del giorno del vault (sezione «Attività»). " +
-          "Quando Obsidian trascrive la pagina prende il posto di queste righe, senza doppioni. La chiave resta solo su questo telefono.\n" +
-          "Con «Pagine → note di Obsidian» attivo questa lettura veloce si ferma: attività e appuntamenti arrivano dalle note, come nel plugin."
+          (st.obsidian === false
+            ? "le attività con un orario diventano eventi nel calendario dell'iPhone, le altre vanno in Attività, qui nell'app. La chiave resta solo su questo telefono."
+            : "le attività con un orario diventano eventi nel calendario dell'iPhone, le altre vanno nella nota del giorno del vault (sezione «Attività»). " +
+              "Quando Obsidian trascrive la pagina prende il posto di queste righe, senza doppioni. La chiave resta solo su questo telefono.\n" +
+              "Con «Pagine → note di Obsidian» attivo questa lettura veloce si ferma: attività e appuntamenti arrivano dalle note, come nel plugin.")
         }
       >
         <TextInput
@@ -757,6 +785,8 @@ export function SettingsScreen() {
         <Button label="Prova Claude a telefono bloccato" onPress={model.testClaude} disabled={!st.testKey.trim()} />
       </Section>
 
+      {st.obsidian !== false ? (
+        <>
       <Section
         title="Pagine → note di Obsidian"
         footer={
@@ -792,12 +822,15 @@ export function SettingsScreen() {
       </Section>
 
       <DiagramsChoice />
+        </>
+      ) : null}
 
       <PenCalendar value={st.penCalendars} />
 
       <MapsChoice value={st.mapsApp} />
 
-      <Section
+      {st.obsidian !== false ? (
+        <Section
         title="Cartella del vault"
         footer="La cartella del tuo vault in File → Sul mio iPhone → Obsidian: lì l'app legge e scrive le attività."
       >
@@ -811,9 +844,10 @@ export function SettingsScreen() {
         />
         <Button label="Prova scrittura adesso" onPress={() => model.vaultTest()} disabled={!vaultName} />
       </Section>
+      ) : null}
 
       <Section>
-        <Button
+        {st.obsidian !== false ? <Button
           label="Rimanda tutte le pagine al PC"
           onPress={() =>
             Alert.alert("Rimandare tutte le pagine al PC?", undefined, [
@@ -821,7 +855,7 @@ export function SettingsScreen() {
               { text: "Rimanda tutte", onPress: model.resendAll },
             ])
           }
-        />
+        /> : null}
         {m.hasPen ? (
           <Button
             label="Dimentica la penna"

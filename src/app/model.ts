@@ -49,6 +49,8 @@ export interface Settings {
   mapsApp?: "apple" | "google";
   /** Lettura dai tratti (riconoscitore della scrittura del telefono come aiuto a Claude). Di base accesa; spenta = come prima. */
   inkReading?: boolean;
+  /** false = «non uso Obsidian»: niente vault, le attività della penna restano nell'app e le cose di Obsidian non si vedono. */
+  obsidian?: boolean;
   penInfo?: { autoPowerOn: boolean; offlineData: boolean; capPowerOff?: boolean; battery: number; autoShutdown: number; at: number };
 }
 
@@ -96,7 +98,7 @@ class AppModel {
   private settings: Settings = migrate({ ...DEFAULT_SETTINGS, ...readJson<Settings>("impostazioni.json", DEFAULT_SETTINGS) });
   readonly phoneEvents: PhoneEvents = new PhoneEvents(
     this.store,
-    () => ({ enabled: this.settings.phoneEvents, apiKey: this.settings.testKey, calendarIds: this.settings.penCalendars, paused: this.pageNotes?.handles() ?? false }),
+    () => ({ enabled: this.settings.phoneEvents, apiKey: this.settings.testKey, calendarIds: this.settings.penCalendars, paused: this.pageNotes?.handles() ?? false, appOnly: this.settings.obsidian === false }),
     (m) => this.write(m)
   );
   readonly pageNotes: PageNotes = new PageNotes(
@@ -454,6 +456,8 @@ class AppModel {
   };
 
   update = (patch: Partial<Settings>) => {
+    // senza Obsidian la penna porta attività ed eventi direttamente nell'app: si accende da sola
+    if (patch.obsidian === false && patch.phoneEvents === undefined && !this.settings.phoneEvents) patch = { ...patch, phoneEvents: true };
     this.settings = { ...this.settings, ...patch };
     writeJson("impostazioni.json", this.settings);
     this.configureUploader();
