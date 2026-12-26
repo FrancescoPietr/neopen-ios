@@ -53,6 +53,10 @@ declare class NeoPenBleModule extends NativeModule<NeoPenBleModuleEvents> {
   /** Starts a Live Activity (only with the app on screen). Returns its id or "errore: …". `stale`: ms (0 = none). */
   liveStart(kind: string, json: string, stale: number): Promise<string>;
   liveUpdate(id: string, json: string, stale: number): Promise<boolean>;
+  /** Keeps the app awake in the background for the promemoria (low-accuracy location). Missing in older builds. */
+  keepAwakeStart?(): "on" | "ask" | "denied";
+  keepAwakeStop?(): void;
+  keepAwakeStatus?(): "on" | "ask" | "denied" | "off";
   /** Like liveUpdate, and the card "rings" like an alert (screen on, vibration/sound). Missing in older builds. */
   liveAlert?(id: string, json: string, stale: number, title: string, body: string): Promise<boolean>;
   /** Ends it ("" = all); it stays on the lock screen until `dismissAt` (ms, 0 = right away). */

@@ -2,6 +2,7 @@
 // that come through Full Immersion, and the lock-screen card (appointments with a countdown, tasks of today) — each part can be switched off.
 import { useState, useSyncExternalStore } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import NeoPenBle from "../../modules/neopen-ble";
 import { alerts } from "../app/alerts";
 import { before } from "../core/reminders";
 import { T, themed } from "./theme/theme";
@@ -108,6 +109,32 @@ function HoursRow({ from, to }: { from: number; to: number }) {
   );
 }
 
+/** «Tieni sveglia l'app»: senza, iOS addormenta l'app in sottofondo e i promemoria arrivano solo quando è sveglia per caso. */
+function AwakeRow({ on }: { on: boolean }) {
+  const [note, setNote] = useState("");
+  const status = NeoPenBle.keepAwakeStatus?.();
+  const set = (v: boolean) => {
+    alerts.set({ nudgeAwake: v });
+    if (!v) return setNote("");
+    if (!NeoPenBle.keepAwakeStart) return setNote("Serve la versione nuova dell'app (TestFlight).");
+    const r = NeoPenBle.keepAwakeStart();
+    setNote(r === "denied" ? "La posizione è negata: Impostazioni di iPhone → NeoTransfer → Posizione → «Mentre usi l'app»." : r === "ask" ? "Scegli «Consenti mentre usi l'app»." : "");
+  };
+  return (
+    <>
+      <Toggle
+        label="Tieni sveglia l'app"
+        sub="iOS addormenta l'app in sottofondo dopo pochi secondi: così resta attiva e i promemoria arrivano sempre all'ora giusta, anche a telefono bloccato o mentre usi altre app. Usa la posizione approssimativa (mai salvata né inviata): un po' di batteria in più e l'indicatore della posizione in alto. Spento, arrivano solo quando l'app è sveglia per caso."
+        value={on}
+        onChange={set}
+      />
+      {note || (on && status === "denied") ? (
+        <Text style={[st.hint, { color: T.red, paddingTop: 8 }]}>{note || "La posizione è negata: Impostazioni di iPhone → NeoTransfer → Posizione → «Mentre usi l'app»."}</Text>
+      ) : null}
+    </>
+  );
+}
+
 function Chip({ label, on, seed, onPress }: { label: string; on: boolean; seed: string; onPress: () => void }) {
   return (
     <Pressable onPress={onPress}>
@@ -190,8 +217,8 @@ export function AlertsScreen({ onBack }: { onBack: () => void }) {
               title="Promemoria delle attività"
               footer={
                 s.nudgeEvery
-                  ? `Dalle ${clock(s.nudgeFrom)} alle ${clock(s.nudgeTo)}, ogni ${everyLabel(s.nudgeEvery)}, il telefono vibra e si accende con l'attività di oggi più urgente scritta in grande (prima le !!!, poi quelle rimaste indietro). Solo se c'è ancora qualcosa da fare e non con l'app aperta. Se l'app è sveglia, è la scheda sullo schermo bloccato a ingrandirsi per qualche secondo; altrimenti arriva come avviso (ne resta solo l'ultimo).`
-                  : "Ogni tanto il telefono vibra e ti mostra in grande l'attività di oggi più urgente: le attività senza orario non hanno un avviso loro."
+                  ? `Dalle ${clock(s.nudgeFrom)} alle ${clock(s.nudgeTo)}, ogni ${everyLabel(s.nudgeEvery)} (orari fissi), la scheda sullo schermo bloccato e la Dynamic Island vibrano e mostrano per qualche secondo solo l'attività di oggi più urgente, in grande (prima le !!!, poi quelle rimaste indietro); poi tornano come prima. Nessuna notifica normale. Solo se c'è ancora qualcosa da fare e non con l'app aperta davanti.`
+                  : "Ogni tanto la scheda sullo schermo bloccato e la Dynamic Island ti mostrano in grande l'attività di oggi più urgente: le attività senza orario non hanno un avviso loro."
               }
             >
               <View style={st.chips}>
@@ -200,6 +227,7 @@ export function AlertsScreen({ onBack }: { onBack: () => void }) {
                 ))}
               </View>
               {s.nudgeEvery ? <HoursRow from={s.nudgeFrom} to={s.nudgeTo} /> : null}
+              {s.nudgeEvery ? <AwakeRow on={s.nudgeAwake} /> : null}
             </Section>
           </>
         ) : null}

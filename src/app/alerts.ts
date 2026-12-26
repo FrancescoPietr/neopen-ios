@@ -12,10 +12,12 @@ export interface AlertSettings extends ReminderSettings, NudgeSettings {
   todayCard: boolean;
   /** Your own alerts for single events: minutes before, by event key (id|start). */
   eventAlerts: Record<string, number[]>;
+  /** Promemoria: l'app resta sveglia in sottofondo (posizione approssimativa) per poter cambiare scheda e isola all'ora giusta. */
+  nudgeAwake: boolean;
 }
 
 const FILE = "avvisi.json";
-const DEFAULTS: AlertSettings = { ...DEFAULT_REMINDERS, ...DEFAULT_NUDGE, countdown: true, todayCard: true, eventAlerts: {} };
+const DEFAULTS: AlertSettings = { ...DEFAULT_REMINDERS, ...DEFAULT_NUDGE, countdown: true, todayCard: true, eventAlerts: {}, nudgeAwake: false };
 
 let settings: AlertSettings = { ...DEFAULTS, ...readJson<Partial<AlertSettings>>(FILE, {}) };
 const listeners = new Set<() => void>();
@@ -72,15 +74,16 @@ export const alerts = {
 
   /** Schedules the alerts of the coming days (only the changed ones are replaced). */
   async schedule(tasks: VaultTask[], events: ReminderEvent[]): Promise<PlannedAlert[]> {
-    // i promemoria delle attività di oggi (ogni N minuti) prendono una parte dei 60 posti, gli altri avvisi il resto
+    // i promemoria delle attività di oggi (ogni N minuti) non sono notifiche: li fa la scheda dello schermo bloccato
+    // (e la Dynamic Island), vedi outputs.ts; qui servono solo i loro orari
     const nudges = settings.on ? planNudges(tasks, settings, Date.now()) : [];
-    const plan = [...planAlerts(tasks, events, settings, settings.eventAlerts, Date.now(), 8, 60 - nudges.length), ...nudges].sort((a, b) => a.at - b.at);
+    const plan = [...planAlerts(tasks, events, settings, settings.eventAlerts, Date.now()), ...nudges].sort((a, b) => a.at - b.at);
     try {
       if (!(await this.ensurePermission(false))) return plan;
       const existing = await Notifications.getAllScheduledNotificationsAsync();
       const ours = existing.filter((n) => n.identifier.startsWith("np-"));
       // (i promemoria non sono «importanti»: ogni tanto, non devono passare Full Immersion)
-      const want = new Map(plan.map((a) => [a.id + (settings.important && a.kind !== "nudge" ? "i" : ""), a]));
+      const want = new Map(plan.filter((a) => a.kind !== "nudge").map((a) => [a.id + (settings.important ? "i" : ""), a]));
       for (const n of ours) if (!want.has(n.identifier)) await Notifications.cancelScheduledNotificationAsync(n.identifier);
       const have = new Set(ours.map((n) => n.identifier));
       for (const [id, a] of want) {
@@ -116,26 +119,7 @@ export const alerts = {
     }
   },
 
-  /** Takes a promemoria away before it rings (the lock screen card does it instead). */
-  async cancelNudge(id: string): Promise<void> {
-    try {
-      await Notifications.cancelScheduledNotificationAsync(id);
-    } catch {
-      /* already gone */
-    }
-  },
 
-  /** A promemoria right away (the lock screen card could not do it). */
-  async ring(a: PlannedAlert): Promise<void> {
-    try {
-      await Notifications.scheduleNotificationAsync({
-        content: { title: a.title, body: a.body, sound: "default", interruptionLevel: "active", data: { kind: a.kind, ref: a.ref, at: a.at }, threadIdentifier: "np-promemoria" },
-        trigger: null,
-      });
-    } catch {
-      /* not important */
-    }
-  },
 
   /** An alert right away (e.g. Claude's credit ran out), at most once every `minutes` for the same id. */
   async now(id: string, title: string, body: string, minutes = 60): Promise<void> {

@@ -186,45 +186,52 @@ async function updateLiveNow(tasks: VaultTask[], events: CalEvent[], onScreen: b
 // ---------------------------------------------------------------- promemoria delle attività di oggi
 
 let spotTimer: ReturnType<typeof setTimeout> | null = null;
+let refillTimer: ReturnType<typeof setTimeout> | null = null;
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 /**
- * Il prossimo promemoria. Arriva comunque come avviso (programmato con iOS, anche ad app chiusa); se a quell'ora
- * l'app è sveglia in sottofondo, lo fa invece la scheda sullo schermo bloccato: si accende e vibra come un avviso,
- * mostra in grande solo l'attività più urgente per qualche secondo, poi torna la scheda di sempre.
+ * Il prossimo promemoria (a orari fissi: dall'ora d'inizio, ogni N minuti; sbloccare il telefono non li sposta).
+ * Niente notifica normale: lo fa la scheda sullo schermo bloccato, che si accende e vibra come un avviso, mostra in
+ * grande solo l'attività più urgente per qualche secondo (nella Dynamic Island l'isola si allarga), poi torna com'era.
+ * Serve che a quell'ora l'app sia sveglia in sottofondo: per questo c'è «Tieni sveglia l'app» (KeepAwake).
  */
 function armSpotlight(plan: PlannedAlert[]): void {
   if (spotTimer) clearTimeout(spotTimer);
-  spotTimer = null;
-  const next = plan.find((a) => a.kind === "nudge" && a.at > Date.now() + 5000);
-  if (!next) return;
+  if (refillTimer) clearTimeout(refillTimer);
+  spotTimer = refillTimer = null;
+  const left = plan.filter((a) => a.kind === "nudge" && a.at > Date.now() + 1000);
+  if (!left.length) return;
+  const next = left[0];
   spotTimer = setTimeout(() => {
     spotTimer = null;
     void spotlight(next, plan);
-  }, next.at - Date.now() - 3000);
+  }, Math.max(0, next.at - Date.now()));
+  // gli orari programmati stanno finendo (l'app è rimasta sveglia a lungo): dopo il prossimo si ricalcolano, con le
+  // attività di adesso
+  if (left.length < 3) {
+    refillTimer = setTimeout(() => {
+      refillTimer = null;
+      refreshOutputs(0);
+    }, Math.max(1000, next.at - Date.now() + 15_000));
+  }
 }
 
 async function spotlight(a: PlannedAlert, plan: PlannedAlert[]): Promise<void> {
   // in ritardo (l'app dormiva: l'avviso l'ha già fatto), app aperta (le attività sono lì), nessuna scheda: com'è
   const card = lastLive;
-  if (Date.now() > a.at || AppState.currentState === "active" || !card || typeof NeoPenBle.liveAlert !== "function") {
+  if (Date.now() > a.at + 30_000 || AppState.currentState === "active" || !card || typeof NeoPenBle.liveAlert !== "function") {
     armSpotlight(plan);
     return;
   }
   const task = NeoPenBle.beginBackgroundTask("promemoria");
   try {
-    await alerts.cancelNudge(a.id);
     const big = JSON.stringify({ ...JSON.parse(card.json), spotlight: a.title, spotlightNote: a.body });
     let ok = false;
     liveQueue = liveQueue.then(async () => {
       ok = await NeoPenBle.liveAlert!(card.id, big, card.stale, a.title, a.body);
     }).catch(() => undefined);
     await liveQueue;
-    // la scheda non c'è più: l'avviso normale, subito
-    if (!ok) {
-      await alerts.ring(a);
-      return;
-    }
+    if (!ok) return;
     await wait(10_000);
     liveQueue = liveQueue.then(async () => {
       const now = lastLive;
@@ -290,13 +297,33 @@ export function startOutputs(): void {
     refreshOutputs(2500);
   });
   theme.subscribe(() => refreshOutputs(800));
-  alerts.subscribe(() => refreshOutputs(300));
+  alerts.subscribe(() => {
+    syncKeepAwake();
+    refreshOutputs(300);
+  });
   AppState.addEventListener("change", (s) => {
     if (s === "active") {
+      syncKeepAwake();
       void alerts.ensurePermission(alerts.get().on);
       refreshOutputs(400);
     }
   });
   if (AppState.currentState === "active") void alerts.ensurePermission(alerts.get().on);
+  syncKeepAwake();
   refreshOutputs(1500);
+}
+
+/**
+ * «Tieni sveglia l'app»: acceso solo con i promemoria accesi; si avvia con l'app aperta (iOS non lo permette da
+ * addormentata) e resta attivo in sottofondo finché non lo spegni.
+ */
+function syncKeepAwake(): void {
+  try {
+    const s = alerts.get();
+    if (s.on && s.nudgeEvery > 0 && s.nudgeAwake) {
+      if (AppState.currentState === "active") NeoPenBle.keepAwakeStart?.();
+    } else NeoPenBle.keepAwakeStop?.();
+  } catch {
+    /* build vecchia */
+  }
 }

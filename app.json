@@ -12,11 +12,13 @@
       "infoPlist": {
         "NSBluetoothAlwaysUsageDescription": "Neo Pen si collega alla tua Neo Smartpen per scaricare le pagine che scrivi, anche con l'app in background.",
         "UIBackgroundModes": [
-          "bluetooth-central"
+          "bluetooth-central",
+          "location"
         ],
         "ITSAppUsesNonExemptEncryption": false,
         "NSSupportsLiveActivities": true,
-        "NeoAppGroup": "group.com.francesco.neopen"
+        "NeoAppGroup": "group.com.francesco.neopen",
+        "NSLocationWhenInUseUsageDescription": "Solo se accendi «Tieni sveglia l'app» nei promemoria delle attività: la posizione approssimativa tiene l'app attiva in sottofondo così la scheda dello schermo bloccato e la Dynamic Island ti mostrano l'attività più urgente all'ora giusta. La posizione non viene salvata né inviata."
       },
       "appleTeamId": "C2Q435DM2T",
       "entitlements": {
