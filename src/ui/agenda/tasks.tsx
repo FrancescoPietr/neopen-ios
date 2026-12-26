@@ -252,8 +252,8 @@ export function TasksScreen({ onTask }: { onTask: (t: VaultTask) => void }) {
       <ScrollView refreshControl={<RefreshControl {...pull} />} contentContainerStyle={{ paddingBottom: 140 }}>
         {filter.kind === "all" ? (
           <>
+            {/* solo attività: gli impegni (anche il prossimo) stanno nel Calendario */}
             <TodayBar />
-            <NextEvent />
             <Planned onTask={onTask} />
           </>
         ) : list.length ? list.map((x) => <TaskRow key={x.id} task={x} showDate onPress={() => onTask(x)} />) : <Empty text="Nessuna attività." />}

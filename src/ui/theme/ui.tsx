@@ -457,7 +457,8 @@ export function PageHeader({ title, subtitle, right, inset = true }: { title: st
   return (
     <View style={{ paddingHorizontal: inset ? SPACE.side : 0, paddingTop: SPACE.gap * 3, paddingBottom: SPACE.gap * 1.5 }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.gap * 2 }}>
-        <Text style={{ flex: 1, fontSize: 36, fontWeight: "700", color: T.ink }} numberOfLines={1}>
+        {/* su uno schermo più stretto il titolo si rimpicciolisce invece di finire con «…» */}
+        <Text style={{ flex: 1, fontSize: 36, fontWeight: "700", color: T.ink }} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>
           {title}
         </Text>
         {right}

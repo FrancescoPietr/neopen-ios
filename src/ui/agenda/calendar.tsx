@@ -6,7 +6,6 @@ import { GestureResponderEvent, Pressable, RefreshControl, ScrollView, StyleShee
 import { BackBar, Dot, Glyph, HandBar, HandLine, HandRing, NowMark, PageHeader, PaintPatch, RowLine, SPACE, Text, usePull } from "../theme/ui";
 import { T, themed } from "../theme/theme";
 import { agenda, CalEvent, visibleEvents } from "../../app/agenda";
-import { onDay } from "../../core/taskStore";
 import { VaultTask, addDays, parseYmd, ymd } from "../../core/tasks";
 import { C, Check, Empty, JoinButton, PRIORITY_COLOR, SectionHeader, TaskRow, dayLabel, hm, joinSoon, monthLong, today, useAgenda } from "./common";
 
@@ -135,7 +134,8 @@ function MonthScreen({
             <View key={r} style={st.weekRow}>
               {days.slice(r * 7, r * 7 + 7).map((d) => {
                 const inMonth = parseYmd(d).getMonth() === m.getMonth();
-                const items = preview(d, visibleEvents(a, d), onDay(a.tasks, d));
+                // solo eventi: le attività stanno nella pagina Attività
+                const items = preview(d, visibleEvents(a, d), []);
                 const open = items.filter((x) => !x.done);
                 const isToday = d === t;
                 const chosen = d === sel;
@@ -260,7 +260,8 @@ function DayList({ day, onTask, onEvent }: { day: string; onTask: (t: VaultTask)
   useEffect(() => setShowDone(false), [day]);
   const isDoneEvent = (e: CalEvent) => /^\s*✓/.test(e.title);
   const allEvs = visibleEvents(a, day);
-  const allTasks = onDay(a.tasks, day);
+  // solo eventi: le attività stanno nella pagina Attività
+  const allTasks: VaultTask[] = [];
   // gli impegni e le attività già fatti non restano in mezzo: si aprono a richiesta
   const doneCount = allEvs.filter(isDoneEvent).length + allTasks.filter((x) => x.done).length;
   const evs = showDone ? allEvs : allEvs.filter((e) => !isDoneEvent(e));
