@@ -161,16 +161,17 @@ public class NeoPenBleModule: Module {
     }
 
     /// Tiene l'app sveglia in sottofondo per i promemoria (posizione a bassa precisione): "on", "ask", "denied".
-    Function("keepAwakeStart") { () -> String in
-      KeepAwake.shared.start()
+    AsyncFunction("keepAwakeStart") { () -> String in
+      return KeepAwake.shared.start()
     }.runOnQueue(.main)
 
-    Function("keepAwakeStop") {
+    AsyncFunction("keepAwakeStop") { () -> Bool in
       KeepAwake.shared.stop()
+      return true
     }.runOnQueue(.main)
 
-    Function("keepAwakeStatus") { () -> String in
-      KeepAwake.shared.status()
+    AsyncFunction("keepAwakeStatus") { () -> String in
+      return KeepAwake.shared.status()
     }.runOnQueue(.main)
 
     AsyncFunction("liveEnd") { (id: String, dismissAt: Double) async in

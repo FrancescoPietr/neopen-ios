@@ -1,6 +1,6 @@
 // "Avvisi e schermata di blocco": when to be alerted (events, tasks with a time, the day's tasks), important alerts
 // that come through Full Immersion, and the lock-screen card (appointments with a countdown, tasks of today) — each part can be switched off.
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import NeoPenBle from "../../modules/neopen-ble";
 import { alerts } from "../app/alerts";
@@ -112,12 +112,15 @@ function HoursRow({ from, to }: { from: number; to: number }) {
 /** «Tieni sveglia l'app»: senza, iOS addormenta l'app in sottofondo e i promemoria arrivano solo quando è sveglia per caso. */
 function AwakeRow({ on }: { on: boolean }) {
   const [note, setNote] = useState("");
-  const status = NeoPenBle.keepAwakeStatus?.();
-  const set = (v: boolean) => {
+  const [status, setStatus] = useState("");
+  useEffect(() => {
+    void NeoPenBle.keepAwakeStatus?.().then(setStatus, () => undefined);
+  }, [on]);
+  const set = async (v: boolean) => {
     alerts.set({ nudgeAwake: v });
     if (!v) return setNote("");
     if (!NeoPenBle.keepAwakeStart) return setNote("Serve la versione nuova dell'app (TestFlight).");
-    const r = NeoPenBle.keepAwakeStart();
+    const r = await NeoPenBle.keepAwakeStart().catch(() => "on" as const);
     setNote(r === "denied" ? "La posizione è negata: Impostazioni di iPhone → NeoTransfer → Posizione → «Mentre usi l'app»." : r === "ask" ? "Scegli «Consenti mentre usi l'app»." : "");
   };
   return (
@@ -126,7 +129,7 @@ function AwakeRow({ on }: { on: boolean }) {
         label="Tieni sveglia l'app"
         sub="iOS addormenta l'app in sottofondo dopo pochi secondi: così resta attiva e i promemoria arrivano sempre all'ora giusta, anche a telefono bloccato o mentre usi altre app. Usa la posizione approssimativa (mai salvata né inviata): un po' di batteria in più e l'indicatore della posizione in alto. Spento, arrivano solo quando l'app è sveglia per caso."
         value={on}
-        onChange={set}
+        onChange={(v) => void set(v)}
       />
       {note || (on && status === "denied") ? (
         <Text style={[st.hint, { color: T.red, paddingTop: 8 }]}>{note || "La posizione è negata: Impostazioni di iPhone → NeoTransfer → Posizione → «Mentre usi l'app»."}</Text>

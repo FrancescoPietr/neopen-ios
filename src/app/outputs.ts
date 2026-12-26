@@ -321,8 +321,8 @@ function syncKeepAwake(): void {
   try {
     const s = alerts.get();
     if (s.on && s.nudgeEvery > 0 && s.nudgeAwake) {
-      if (AppState.currentState === "active") NeoPenBle.keepAwakeStart?.();
-    } else NeoPenBle.keepAwakeStop?.();
+      if (AppState.currentState === "active") void NeoPenBle.keepAwakeStart?.().catch(() => undefined);
+    } else void NeoPenBle.keepAwakeStop?.().catch(() => undefined);
   } catch {
     /* build vecchia */
   }
