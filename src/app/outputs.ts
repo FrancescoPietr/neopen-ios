@@ -195,13 +195,31 @@ const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
  * grande solo l'attività più urgente per qualche secondo (nella Dynamic Island l'isola si allarga), poi torna com'era.
  * Serve che a quell'ora l'app sia sveglia in sottofondo: per questo c'è «Tieni sveglia l'app» (KeepAwake).
  */
+/** Nel Registro: una riga per promemoria (mostrato o saltato, e perché), e il prossimo quando cambia. */
+let lastNudgeNote = "";
+let lastNextTitle = "";
+function nudgeNote(m: string, onlyIfNew = false): void {
+  if (onlyIfNew && m === lastNudgeNote) return;
+  lastNudgeNote = m;
+  agenda.log(`Promemoria: ${m}`);
+}
+
 function armSpotlight(plan: PlannedAlert[]): void {
   if (spotTimer) clearTimeout(spotTimer);
   if (refillTimer) clearTimeout(refillTimer);
   spotTimer = refillTimer = null;
   const left = plan.filter((a) => a.kind === "nudge" && a.at > Date.now() + 1000);
-  if (!left.length) return;
+  const s = alerts.get();
+  if (!left.length) {
+    if (s.on && s.nudgeEvery > 0) nudgeNote("niente da ricordare (nessuna attività di oggi senza orario ancora da fare, o fuori dalla fascia oraria).", true);
+    return;
+  }
   const next = left[0];
+  // (solo quando cambia l'attività da ricordare, non a ogni scadenza)
+  if (next.title !== lastNextTitle) {
+    lastNextTitle = next.title;
+    nudgeNote(`il prossimo alle ${hm(new Date(next.at))}: «${next.title}».`);
+  }
   spotTimer = setTimeout(() => {
     spotTimer = null;
     void spotlight(next, plan);
@@ -219,7 +237,19 @@ function armSpotlight(plan: PlannedAlert[]): void {
 async function spotlight(a: PlannedAlert, plan: PlannedAlert[]): Promise<void> {
   // in ritardo (l'app dormiva: l'avviso l'ha già fatto), app aperta (le attività sono lì), nessuna scheda: com'è
   const card = lastLive;
-  if (Date.now() > a.at + 30_000 || AppState.currentState === "active" || !card || typeof NeoPenBle.liveAlert !== "function") {
+  const at = hm(new Date(a.at));
+  const skip =
+    Date.now() > a.at + 30_000
+      ? `quello delle ${at} è saltato: l'app era addormentata (arrivata alle ${hm(new Date())}). Accendi «Tieni sveglia l'app».`
+      : AppState.currentState === "active"
+        ? `quello delle ${at} non serve: l'app è aperta.`
+        : !card
+          ? `quello delle ${at} è saltato: non c'è la scheda sullo schermo bloccato (iOS la toglie dopo 8–12 ore: riapri l'app).`
+          : typeof NeoPenBle.liveAlert !== "function"
+            ? `quello delle ${at} è saltato: serve la versione nuova dell'app.`
+            : "";
+  if (skip || !card) {
+    nudgeNote(skip);
     armSpotlight(plan);
     return;
   }
@@ -231,7 +261,11 @@ async function spotlight(a: PlannedAlert, plan: PlannedAlert[]): Promise<void> {
       ok = await NeoPenBle.liveAlert!(card.id, big, card.stale, a.title, a.body);
     }).catch(() => undefined);
     await liveQueue;
-    if (!ok) return;
+    if (!ok) {
+      nudgeNote(`quello delle ${at} è saltato: la scheda sullo schermo bloccato non c'è più (riapri l'app).`);
+      return;
+    }
+    nudgeNote(`${at}: «${a.title}» mostrato sulla scheda e nella Dynamic Island.`);
     await wait(10_000);
     liveQueue = liveQueue.then(async () => {
       const now = lastLive;
