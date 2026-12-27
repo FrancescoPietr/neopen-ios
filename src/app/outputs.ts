@@ -116,6 +116,7 @@ function baseState() {
 let liveQueue: Promise<void> = Promise.resolve();
 /** La scheda come è stata mandata l'ultima volta (per i promemoria: in grande per un momento, poi com'era). */
 let lastLive: { id: string; json: string; stale: number } | null = null;
+let liveOffNoted = false;
 
 function updateLive(tasks: VaultTask[], events: CalEvent[], onScreen: boolean): Promise<void> {
   const next = liveQueue.then(() => updateLiveNow(tasks, events, onScreen)).catch(() => undefined);
@@ -125,6 +126,8 @@ function updateLive(tasks: VaultTask[], events: CalEvent[], onScreen: boolean): 
 
 async function updateLiveNow(tasks: VaultTask[], events: CalEvent[], onScreen: boolean): Promise<void> {
   if (!NeoPenBle.liveEnabled()) {
+    if (lastLive !== null || !liveOffNoted) agenda.log("Scheda dello schermo bloccato: le «Attività in tempo reale» di NeoTransfer sono spente nelle Impostazioni di iPhone.");
+    liveOffNoted = true;
     lastLive = null;
     return;
   }
@@ -134,7 +137,13 @@ async function updateLiveNow(tasks: VaultTask[], events: CalEvent[], onScreen: b
   // the two separate ones of the previous version, and the cards iOS ended (after 8 hours) but still shows: away, so
   // there is always one card only
   for (const a of existing) if (a.kind !== "today" || a.state === "ended") await NeoPenBle.liveEnd(a.id, 0);
-  const live = existing.filter((x) => x.kind === "today" && x.state !== "ended");
+  // una scheda di prima dell'ultimo riavvio: iOS non la mostra più ma può ancora darla per attiva (aggiornarla non
+  // fa comparire niente). Con l'app aperta la si sostituisce con una nuova; in sottofondo non si può crearne una
+  // (iOS non lo permette), quindi intanto resta com'è.
+  const old = onScreen ? existing.filter((x) => x.kind === "today" && x.state === "old") : [];
+  for (const a of old) await NeoPenBle.liveEnd(a.id, 0);
+  if (old.length) agenda.log("Scheda dello schermo bloccato: quella di prima del riavvio del telefono non si vedeva più, ne metto una nuova.");
+  const live = existing.filter((x) => x.kind === "today" && x.state !== "ended" && !old.includes(x));
   // more than one (an older version, or two started together): the first stays, the others go
   for (const a of live.slice(1)) await NeoPenBle.liveEnd(a.id, 0);
   const cur = live[0];
@@ -180,6 +189,7 @@ async function updateLiveNow(tasks: VaultTask[], events: CalEvent[], onScreen: b
   else if (onScreen) {
     const id = await NeoPenBle.liveStart("today", json, stale);
     lastLive = id && !id.startsWith("errore") ? { id, json, stale } : null;
+    if (!lastLive) agenda.log(`Scheda dello schermo bloccato: iOS non la fa partire (${id || "nessuna risposta"}). Controlla Impostazioni → NeoTransfer → Attività in tempo reale.`);
   } else lastLive = null;
 }
 

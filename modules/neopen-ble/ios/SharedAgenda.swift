@@ -58,6 +58,8 @@ enum LiveActivities {
     do {
       let content = ActivityContent(state: state, staleDate: stale > 0 ? Date(timeIntervalSince1970: stale / 1000) : nil)
       let a = try Activity<NeoAttributes>.request(attributes: NeoAttributes(kind: kind), content: content, pushType: nil)
+      // da quale accensione del telefono viene (vedi list)
+      UserDefaults.standard.set(bootTime(), forKey: "neo.live.boot.\(a.id)")
       return a.id
     } catch {
       return "errore: \(error.localizedDescription)"
@@ -91,9 +93,26 @@ enum LiveActivities {
 
   static func list() -> [[String: String]] {
     guard #available(iOS 16.2, *) else { return [] }
-    // also the ended ones still on screen (state "ended"): the app takes them away instead of adding a second card
+    // also the ended ones still on screen (state "ended"): the app takes them away instead of adding a second card.
+    // "old": nata prima dell'ultima accensione del telefono (o da una versione che non lo segnava). Dopo un riavvio
+    // iOS toglie la scheda dallo schermo ma può ancora darla per attiva: aggiornarla non mostra niente, quindi con
+    // l'app aperta la si sostituisce con una nuova.
+    let boot = bootTime()
     return Activity<NeoAttributes>.activities
       .filter { $0.activityState != .dismissed }
-      .map { ["id": $0.id, "kind": $0.attributes.kind, "state": $0.activityState == .ended ? "ended" : "active"] }
+      .map { a in
+        let born = UserDefaults.standard.double(forKey: "neo.live.boot.\(a.id)")
+        let state = a.activityState == .ended ? "ended" : (born == 0 || abs(born - boot) > 5) ? "old" : "active"
+        return ["id": a.id, "kind": a.attributes.kind, "state": state]
+      }
+  }
+
+  /// Quando si è acceso il telefono (secondi dal 1970): non cambia col sonno, cambia a ogni riavvio.
+  static func bootTime() -> Double {
+    var tv = timeval()
+    var size = MemoryLayout<timeval>.stride
+    var mib: [Int32] = [CTL_KERN, KERN_BOOTTIME]
+    guard sysctl(&mib, 2, &tv, &size, nil, 0) == 0 else { return 0 }
+    return Double(tv.tv_sec)
   }
 }

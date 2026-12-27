@@ -62,7 +62,8 @@ declare class NeoPenBleModule extends NativeModule<NeoPenBleModuleEvents> {
   /** Ends it ("" = all); it stays on the lock screen until `dismissAt` (ms, 0 = right away). */
   liveEnd(id: string, dismissAt: number): Promise<void>;
   /** The cards on the lock screen; "ended" = ended by iOS (after 8 hours) but still visible. */
-  liveList(): { id: string; kind: string; state?: "active" | "ended" }[];
+  /** state "old": started before the last restart of the phone (iOS may still call it active, but it is not shown). */
+  liveList(): { id: string; kind: string; state?: "active" | "ended" | "old" }[];
   startBackgroundPost(id: string, url: string, headers: Record<string, string>, bodyPath: string): boolean;
 }
 
