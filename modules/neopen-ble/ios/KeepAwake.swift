@@ -16,6 +16,7 @@ final class KeepAwake: NSObject, CLLocationManagerDelegate {
   private var wanted = false
   private var running = false
   private var firstFix = false
+  private var wasAlways = false
   /// CLBackgroundActivitySession (iOS 17+), tenuta finché è acceso.
   private var session: AnyObject?
 
@@ -30,13 +31,23 @@ final class KeepAwake: NSObject, CLLocationManagerDelegate {
 
   private func log(_ m: String) { PenBluetooth.shared.log("Tieni sveglia l'app: \(m)") }
 
-  /// "on", "ask" (permesso chiesto ora), "denied".
+  /// "on", "blue" (acceso col permesso «Mentre usi l'app»: iOS mostra la freccia blu nella Dynamic Island),
+  /// "ask" (permesso chiesto ora), "denied".
   func start() -> String {
     wanted = true
     switch manager.authorizationStatus {
     case .notDetermined:
-      manager.requestWhenInUseAuthorization()
+      // «Sempre»: solo così iOS lascia togliere la freccia blu dalla Dynamic Island (resta la piccola freccia in alto)
+      manager.requestAlwaysAuthorization()
       return "ask"
+    case .authorizedWhenInUse:
+      begin()
+      // una volta sola: iOS propone di passare a «Sempre» (le volte dopo si cambia dalle Impostazioni)
+      if !UserDefaults.standard.bool(forKey: "neo.keepAwake.askedAlways") {
+        UserDefaults.standard.set(true, forKey: "neo.keepAwake.askedAlways")
+        manager.requestAlwaysAuthorization()
+      }
+      return "blue"
     case .denied, .restricted:
       log("la posizione è negata (Impostazioni → NeoTransfer → Posizione → «Mentre usi l'app»).")
       return "denied"
@@ -61,16 +72,33 @@ final class KeepAwake: NSObject, CLLocationManagerDelegate {
     switch manager.authorizationStatus {
     case .denied, .restricted: return "denied"
     case .notDetermined: return wanted ? "ask" : "off"
+    case .authorizedWhenInUse: return wanted && running ? "blue" : wanted ? "ask" : "off"
     default: return wanted && running ? "on" : wanted ? "ask" : "off"
     }
   }
 
   private func begin() {
+    // con «Sempre» niente freccia blu nella Dynamic Island (l'isola mostra solo attività ed eventi) e niente
+    // sessione (che la mostrerebbe); con «Mentre usi l'app» iOS la mostra comunque e serve la sessione per restare
+    // svegli in sottofondo
+    let always = manager.authorizationStatus == .authorizedAlways
     manager.allowsBackgroundLocationUpdates = true
-    manager.showsBackgroundLocationIndicator = true
-    if #available(iOS 17.0, *), session == nil { session = CLBackgroundActivitySession() }
+    manager.showsBackgroundLocationIndicator = !always
+    if #available(iOS 17.0, *) {
+      if always {
+        (session as? CLBackgroundActivitySession)?.invalidate()
+        session = nil
+      } else if session == nil {
+        session = CLBackgroundActivitySession()
+      }
+    }
     manager.startUpdatingLocation()
-    if !running { log("acceso: l'app resta sveglia in sottofondo.") }
+    if !running || always != wasAlways {
+      log(always
+        ? "acceso (posizione «Sempre»): l'app resta sveglia in sottofondo, senza freccia blu nella Dynamic Island."
+        : "acceso (posizione «Mentre usi l'app»): l'app resta sveglia, ma iOS mostra la freccia blu nella Dynamic Island. Per toglierla: Impostazioni → NeoTransfer → Posizione → «Sempre».")
+    }
+    wasAlways = always
     running = true
   }
 

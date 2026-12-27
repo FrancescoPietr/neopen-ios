@@ -121,7 +121,8 @@ function AwakeRow({ on }: { on: boolean }) {
     if (!v) return setNote("");
     if (!NeoPenBle.keepAwakeStart) return setNote("Serve la versione nuova dell'app (TestFlight).");
     const r = await NeoPenBle.keepAwakeStart().catch(() => "on" as const);
-    setNote(r === "denied" ? "La posizione è negata: Impostazioni di iPhone → NeoTransfer → Posizione → «Mentre usi l'app»." : r === "ask" ? "Scegli «Consenti mentre usi l'app»." : "");
+    setNote(r === "denied" ? "La posizione è negata: Impostazioni di iPhone → NeoTransfer → Posizione → «Sempre»." : r === "ask" ? "Consenti la posizione; poi, se iOS lo propone, scegli «Consenti sempre» (niente freccia blu nella Dynamic Island)." : "");
+    void NeoPenBle.keepAwakeStatus?.().then(setStatus, () => undefined);
   };
   return (
     <>
@@ -132,7 +133,9 @@ function AwakeRow({ on }: { on: boolean }) {
         onChange={(v) => void set(v)}
       />
       {note || (on && status === "denied") ? (
-        <Text style={[st.hint, { color: T.red, paddingTop: 8 }]}>{note || "La posizione è negata: Impostazioni di iPhone → NeoTransfer → Posizione → «Mentre usi l'app»."}</Text>
+        <Text style={[st.hint, { color: T.red, paddingTop: 8 }]}>{note || "La posizione è negata: Impostazioni di iPhone → NeoTransfer → Posizione → «Sempre»."}</Text>
+      ) : on && status === "blue" ? (
+        <Text style={[st.hint, { paddingTop: 8 }]}>Con «Mentre usi l'app» iOS mostra la freccia blu nella Dynamic Island al posto delle attività. Per toglierla: Impostazioni di iPhone → NeoTransfer → Posizione → «Sempre» (resta solo la piccola freccia in alto).</Text>
       ) : null}
     </>
   );

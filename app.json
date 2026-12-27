@@ -18,7 +18,8 @@
         "ITSAppUsesNonExemptEncryption": false,
         "NSSupportsLiveActivities": true,
         "NeoAppGroup": "group.com.francesco.neopen",
-        "NSLocationWhenInUseUsageDescription": "Solo se accendi «Tieni sveglia l'app» nei promemoria delle attività: la posizione approssimativa tiene l'app attiva in sottofondo così la scheda dello schermo bloccato e la Dynamic Island ti mostrano l'attività più urgente all'ora giusta. La posizione non viene salvata né inviata."
+        "NSLocationWhenInUseUsageDescription": "Solo se accendi «Tieni sveglia l'app» nei promemoria delle attività: la posizione approssimativa tiene l'app attiva in sottofondo così la scheda dello schermo bloccato e la Dynamic Island ti mostrano l'attività più urgente all'ora giusta. La posizione non viene salvata né inviata.",
+        "NSLocationAlwaysAndWhenInUseUsageDescription": "Solo se accendi «Tieni sveglia l'app» nei promemoria delle attività: la posizione tiene l'app attiva in sottofondo così la scheda dello schermo bloccato e la Dynamic Island ti mostrano l'attività più urgente all'ora giusta. Con «Sempre» la freccia blu non occupa la Dynamic Island. La posizione non viene salvata né inviata."
       },
       "appleTeamId": "C2Q435DM2T",
       "entitlements": {
