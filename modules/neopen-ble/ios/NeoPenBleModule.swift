@@ -45,6 +45,11 @@ public class NeoPenBleModule: Module {
       DispatchQueue.main.async { PenBluetooth.shared.rejectPen() }
     }
 
+    /// The connected pen is yours (MAC checked): learns whether its Bluetooth announcement carries the MAC.
+    Function("confirmPen") { (mac: String) in
+      DispatchQueue.main.async { PenBluetooth.shared.confirmPen(mac: mac) }
+    }
+
     Function("disconnect") {
       DispatchQueue.main.async { PenBluetooth.shared.disconnect() }
     }

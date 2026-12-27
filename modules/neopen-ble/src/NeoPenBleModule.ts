@@ -12,6 +12,8 @@ declare class NeoPenBleModule extends NativeModule<NeoPenBleModuleEvents> {
   disconnect(): void;
   /** The connected pen isn't the remembered one (different MAC): drop it and wait for the right one. */
   rejectPen(): void;
+  /** The connected pen is yours (MAC checked). Missing in older builds. */
+  confirmPen?(mac: string): void;
   /** Bytes for the pen, base64. */
   send(base64: string): void;
   /** A few extra seconds from iOS to finish work in the background; returns an id for endBackgroundTask. */

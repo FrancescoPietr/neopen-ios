@@ -261,6 +261,9 @@ class AppModel {
             NeoPenBle.rejectPen();
             return;
           }
+          // è la tua: il telefono impara se la penna mette il suo codice nell'annuncio Bluetooth (per non collegare
+          // mai, nemmeno per un attimo, le altre penne Neo vicine)
+          NeoPenBle.confirmPen?.(mac);
         }
         await s.syncMemory();
         this.lastProblem = null;

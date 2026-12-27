@@ -17,6 +17,16 @@ final class PenBluetooth: NSObject, @unchecked Sendable {
   static let restoreID = "neopen.central"
   private static let penKey = "neopen.penIdentifier"
   private static let penNameKey = "neopen.penName"
+  /// Il MAC della tua penna, se la penna lo mette nel suo annuncio Bluetooth (imparato da solo, vedi confirmPen):
+  /// allora le altre penne Neo vicine (es. quella di un altro telefono in casa) non si collegano nemmeno per un attimo.
+  private static let advMacKey = "neopen.advMac"
+  /// Già visto che l'annuncio della tua penna non contiene il MAC (detto una volta sola nel Registro).
+  private static let advNoMacKey = "neopen.advNoMac"
+  /// Lunghezza dell'annuncio della tua penna: si scarta solo un annuncio dello stesso formato con un altro MAC.
+  private static let advLenKey = "neopen.advLen"
+  /// Il campo del produttore dell'annuncio di ogni penna vista (per imparare se contiene il MAC).
+  private var advData: [UUID: Data] = [:]
+  private var skippedLogged = Set<UUID>()
 
   // pen BLE services (same as the Obsidian plugin)
   static let service16 = CBUUID(string: "19F1")
@@ -161,6 +171,10 @@ final class PenBluetooth: NSObject, @unchecked Sendable {
     peripheral = nil
     knownID = nil
     UserDefaults.standard.removeObject(forKey: Self.penNameKey)
+    UserDefaults.standard.removeObject(forKey: Self.advMacKey)
+    UserDefaults.standard.removeObject(forKey: Self.advNoMacKey)
+    UserDefaults.standard.removeObject(forKey: Self.advLenKey)
+    advData.removeAll()
     state = "noPen"
     log("Penna dimenticata.")
   }
@@ -179,6 +193,38 @@ final class PenBluetooth: NSObject, @unchecked Sendable {
     previousID = nil
     state = "waiting"
     waitForPen()
+  }
+
+  /// La penna collegata è la tua (MAC verificato): se il suo annuncio contiene il MAC lo si ricorda, così da lì in poi
+  /// le penne che si annunciano con un altro MAC non si collegano. Se non lo contiene, tutto resta com'è.
+  func confirmPen(mac: String) {
+    guard let p = peripheral, let data = advData[p.identifier] else { return }
+    let d = UserDefaults.standard
+    if Self.advContains(data, mac: mac) {
+      d.set(data.count, forKey: Self.advLenKey)
+      if d.string(forKey: Self.advMacKey) != mac {
+        d.set(mac, forKey: Self.advMacKey)
+        d.removeObject(forKey: Self.advNoMacKey)
+        log("Riconosco la tua penna dal suo annuncio: le altre penne Neo vicine non le collego più, nemmeno per un attimo.")
+      }
+    } else if d.string(forKey: Self.advMacKey) == nil, d.string(forKey: Self.advNoMacKey) != mac {
+      d.set(mac, forKey: Self.advNoMacKey)
+      log("L'annuncio della penna non contiene il suo codice: le altre penne vicine le riconosco solo dopo averle collegate (e le lascio subito).")
+    }
+  }
+
+  /// I 6 byte del MAC (in un verso o nell'altro) dentro il campo del produttore dell'annuncio.
+  static func advContains(_ data: Data, mac: String) -> Bool {
+    let hex = Array(mac.lowercased().filter { $0.isHexDigit })
+    guard hex.count == 12 else { return false }
+    var bytes: [UInt8] = []
+    for i in stride(from: 0, to: 12, by: 2) { bytes.append(UInt8(String(hex[i...i + 1]), radix: 16) ?? 0) }
+    let d = [UInt8](data)
+    guard d.count >= 6 else { return false }
+    for pattern in [bytes, Array(bytes.reversed())] {
+      for k in 0...(d.count - 6) where Array(d[k..<k + 6]) == pattern { return true }
+    }
+    return false
   }
 
   /// Closes the connection (the pen stays remembered and reconnects when it powers on again).
@@ -273,6 +319,8 @@ extension PenBluetooth: CBCentralManagerDelegate {
 
   func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral, advertisementData: [String: Any], rssi RSSI: NSNumber) {
     let name = (advertisementData[CBAdvertisementDataLocalNameKey] as? String) ?? peripheral.name ?? ""
+    let mfg = advertisementData[CBAdvertisementDataManufacturerDataKey] as? Data
+    advData[peripheral.identifier] = mfg ?? Data() // (vuoto: l'annuncio non ha il campo del produttore)
     if watching {
       guard state == "waiting", !ignored.contains(peripheral.identifier) else { return }
       if peripheral.identifier == knownID {
@@ -287,6 +335,14 @@ extension PenBluetooth: CBCentralManagerDelegate {
       // (con l'app davanti invece si aspetta il nome, che arriva subito: così non si prende per sbaglio un'altra penna)
       let nameless = name.isEmpty && UIApplication.shared.applicationState != .active
       guard nameless || (!name.isEmpty && name == penName) else { return }
+      // un'altra penna Neo (es. quella di un altro telefono in casa): se si sa che la tua mette il MAC nell'annuncio
+      // e questo annuncio ne ha un altro, non la si collega nemmeno per un attimo. Senza annuncio: come prima.
+      if let mine = UserDefaults.standard.string(forKey: Self.advMacKey), let mfg, mfg.count >= 6,
+         mfg.count == UserDefaults.standard.integer(forKey: Self.advLenKey), !Self.advContains(mfg, mac: mine) {
+        ignored.insert(peripheral.identifier)
+        if skippedLogged.insert(peripheral.identifier).inserted { log("Un'altra penna Neo vicina (non è la tua): non la collego.") }
+        return
+      }
       stopWatching()
       if let old = self.peripheral {
         dropped.insert(old.identifier)
