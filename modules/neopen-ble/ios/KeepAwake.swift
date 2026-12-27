@@ -7,9 +7,11 @@ import Foundation
 /// (Penna → Avvisi → Promemoria delle attività) e va avviato con l'app aperta.
 ///
 /// Prima chiedeva aggiornamenti solo ogni 3 km: da fermo iOS dopo pochi secondi smetteva di cercare la posizione
-/// (la freccetta spariva) e l'app tornava ad addormentarsi. Ora: aggiornamenti continui a bassa precisione, la
-/// "sessione in sottofondo" di iOS 17 (fatta apposta per le app col permesso «Mentre usi l'app»), e ripartenza se iOS
-/// li mette in pausa o dà un errore. Quello che succede va nel Registro.
+/// (la freccetta spariva) e l'app tornava ad addormentarsi. Ora: aggiornamenti continui a bassa precisione e
+/// ripartenza se iOS li mette in pausa o dà un errore. Quello che succede va nel Registro.
+/// Niente CLBackgroundActivitySession (iOS 17): accende la freccia blu nella Dynamic Island a livello di sistema e può
+/// lasciarla accesa anche dopo averla chiusa (soprattutto dopo aver installato una build nuova), anche col permesso
+/// «Sempre». Con «Sempre» la posizione normale basta a tenere sveglia l'app, senza freccia blu.
 final class KeepAwake: NSObject, CLLocationManagerDelegate {
   static let shared = KeepAwake()
   private let manager = CLLocationManager()
@@ -17,8 +19,6 @@ final class KeepAwake: NSObject, CLLocationManagerDelegate {
   private var running = false
   private var firstFix = false
   private var wasAlways = false
-  /// CLBackgroundActivitySession (iOS 17+), tenuta finché è acceso.
-  private var session: AnyObject?
 
   override init() {
     super.init()
@@ -63,8 +63,6 @@ final class KeepAwake: NSObject, CLLocationManagerDelegate {
     running = false
     manager.stopUpdatingLocation()
     manager.allowsBackgroundLocationUpdates = false
-    if #available(iOS 17.0, *) { (session as? CLBackgroundActivitySession)?.invalidate() }
-    session = nil
     if was { log("spento.") }
   }
 
@@ -78,20 +76,11 @@ final class KeepAwake: NSObject, CLLocationManagerDelegate {
   }
 
   private func begin() {
-    // con «Sempre» niente freccia blu nella Dynamic Island (l'isola mostra solo attività ed eventi) e niente
-    // sessione (che la mostrerebbe); con «Mentre usi l'app» iOS la mostra comunque e serve la sessione per restare
-    // svegli in sottofondo
+    // con «Sempre» niente freccia blu nella Dynamic Island (l'isola mostra solo attività ed eventi); con «Mentre usi
+    // l'app» iOS la mostra comunque (avviata con l'app aperta, la posizione continua anche in sottofondo)
     let always = manager.authorizationStatus == .authorizedAlways
     manager.allowsBackgroundLocationUpdates = true
     manager.showsBackgroundLocationIndicator = !always
-    if #available(iOS 17.0, *) {
-      if always {
-        (session as? CLBackgroundActivitySession)?.invalidate()
-        session = nil
-      } else if session == nil {
-        session = CLBackgroundActivitySession()
-      }
-    }
     manager.startUpdatingLocation()
     if !running || always != wasAlways {
       log(always
