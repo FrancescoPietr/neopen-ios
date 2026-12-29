@@ -28,6 +28,13 @@ export const CATALOG: Element[] = [
   { id: "tab.tasks", group: "Navigazione", label: "Scheda «Attività»", strokes: [box(12, 14, 22, 22, 3), [[16, 25], [22, 31], [32, 15]], line(46, 25, 88, 25), box(12, 58, 22, 22, 3), line(46, 69, 80, 69)] },
   { id: "tab.calendar", group: "Navigazione", label: "Scheda «Calendario»", strokes: [box(12, 20, 76, 68, 6), line(12, 38, 88, 38), line(32, 10, 32, 28), line(68, 10, 68, 28), dot(32, 55), dot(50, 55), dot(68, 55), dot(32, 72), dot(50, 72)] },
   { id: "tab.pen", group: "Navigazione", label: "Scheda «Penna»", strokes: pen },
+  // una cartella con le sue sezioni (Progetti)
+  {
+    id: "tab.projects",
+    group: "Navigazione",
+    label: "Scheda «Progetti»",
+    strokes: [[[12, 30], [12, 84], [88, 84], [88, 36], [50, 36], [42, 24], [12, 24], [12, 30]], line(26, 52, 74, 52), line(26, 66, 60, 66)],
+  },
   { id: "nav.back", group: "Navigazione", label: "Indietro", strokes: [[[60, 16], [32, 50], [60, 84]]] },
   { id: "nav.prev", group: "Navigazione", label: "Freccia a sinistra", strokes: [[[62, 18], [34, 50], [62, 82]]] },
   { id: "nav.next", group: "Navigazione", label: "Freccia a destra", strokes: [[[38, 18], [66, 50], [38, 82]]] },

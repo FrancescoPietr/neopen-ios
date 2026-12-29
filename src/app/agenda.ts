@@ -268,6 +268,23 @@ class Agenda {
   /** New task added in the app: it stays in the app (not in the vault). */
   addTask = (q: QuickAdd) => this.change(APP_FILE, (text) => appendTask(text, { ...q, labels: q.labels }, "Attività"));
 
+  // ---------------------------------------------------------------- per Progetti (solo lettura)
+
+  /** Le note del vault così come sono già state lette per le attività (Progetti le usa senza rileggerle). */
+  vaultNotes(): { path: string; text: string; mtime: number }[] {
+    return [...this.files.entries()].filter(([p]) => p !== APP_FILE).map(([path, f]) => ({ path, text: f.text, mtime: f.mtime }));
+  }
+
+  /** I tag dei template del plugin (es. «taccuino»): non sono progetti. */
+  templateTagList(): string[] {
+    return [...this.tags];
+  }
+
+  /** La cartella dei template (i loro titoli, come «Corpo:», non sono sezioni di un progetto). */
+  templatesFolderPath(): string {
+    return this.templatesFolder;
+  }
+
   obsidianLink(path: string): string {
     const vault = this.snap.vaultName ?? "";
     return `obsidian://open?vault=${encodeURIComponent(vault)}&file=${encodeURIComponent(path.replace(/\.md$/, ""))}`;

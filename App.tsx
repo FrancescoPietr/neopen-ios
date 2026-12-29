@@ -8,6 +8,7 @@ import { roughBlob } from "./src/ui/theme/rough";
 import Svg, { Path } from "react-native-svg";
 import { LookScreen } from "./src/ui/look";
 import { AlertsScreen } from "./src/ui/alertsScreen";
+import { ProjectsScreen } from "./src/ui/projects";
 
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { agenda, CalEvent } from "./src/app/agenda";
@@ -20,18 +21,20 @@ import { HomeScreen, LogScreen, SettingsScreen } from "./src/ui/screens";
 import { warmInk } from "./src/app/inkReader";
 import { model } from "./src/app/model";
 
-type Tab = "tasks" | "calendar" | "pen";
+type Tab = "tasks" | "calendar" | "projects" | "pen";
 type PenScreen = "home" | "settings" | "log" | "look" | "alerts";
 const PEN_TITLES: Record<PenScreen, string> = { home: "", settings: "Impostazioni", log: "Registro", look: "", alerts: "" };
 
 const TABS: { id: Tab; icon: string; label: string }[] = [
   { id: "tasks", icon: "tab.tasks", label: "Attività" },
   { id: "calendar", icon: "tab.calendar", label: "Calendario" },
+  { id: "projects", icon: "tab.projects", label: "Progetti" },
   { id: "pen", icon: "tab.pen", label: "Penna" },
 ];
 /** Schermo largo (iPhone Duo aperto, pieghevoli): attività e calendario stanno insieme, uno accanto all'altro. */
 const WIDE_TABS: { id: Tab; icon: string; label: string }[] = [
   { id: "tasks", icon: "tab.calendar", label: "Agenda" },
+  { id: "projects", icon: "tab.projects", label: "Progetti" },
   { id: "pen", icon: "tab.pen", label: "Penna" },
 ];
 /** Da quanti punti di larghezza lo schermo si divide in due (un iPhone normale, anche in orizzontale, no). */
@@ -169,6 +172,11 @@ export default function App() {
           ) : null}
           {!wide && tab === "tasks" ? <TasksScreen onTask={setTask} /> : null}
           {!wide && tab === "calendar" ? <CalendarScreen onTask={setTask} onEvent={setEvent} onDayChange={setDay} onAdd={() => setAdding(true)} jump={jump} /> : null}
+          {tab === "projects" ? (
+            <View style={[{ flex: 1 }, wide && styles.narrow]}>
+              <ProjectsScreen />
+            </View>
+          ) : null}
           {tab === "pen" ? (
             // (su uno schermo largo le impostazioni restano larghe come su un telefono, in mezzo: righe lunghe si leggono male)
             <View style={[{ flex: 1 }, wide && styles.narrow]}>
@@ -208,7 +216,9 @@ export default function App() {
                 {T.sketch && tabOn(t.id) ? <PaintPatch w={46} h={30} color={T.highlight} seed={`tab${t.id}`} style={{ position: "absolute" }} /> : null}
                 <Glyph name={t.icon} size={26} color={tabOn(t.id) ? (T.sketch ? T.ink : C.accent) : T.faint} weight={tabOn(t.id) ? 1.2 : 1} />
               </View>
-              <Text style={[styles.tabLabel, tabOn(t.id) && { color: T.sketch ? T.ink : C.accent, fontWeight: "700" }]}>{t.label}</Text>
+              <Text style={[styles.tabLabel, tabOn(t.id) && { color: T.sketch ? T.ink : C.accent, fontWeight: "700" }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>
+                {t.label}
+              </Text>
             </Press>
           ))}
         </SafeAreaView>
