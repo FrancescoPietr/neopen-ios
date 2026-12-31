@@ -195,6 +195,49 @@ export function findTicks(fresh: Stroke[], boxes: TaskBox[]): Tick[] {
   return out;
 }
 
+/**
+ * Le spunte lette da Claude nella pagina intera che nessun segno sulla carta conferma. Un task resta spuntato se la
+ * sua casella ha una spunta misurata, o almeno un tratto nuovo vicino che non sia già la spunta di un'altra casella
+ * (il braccio lungo di una V sulla riga sotto non spunta anche il task di sopra). Se il task non ha una casella
+ * riconosciuta sulla pagina non si può verificare: resta com'è.
+ * `score`: 2 stesso testo, 1 uno contiene l'altro, 0 diversi.
+ */
+export function unbackedChecks(
+  checked: string[],
+  boxes: TaskBox[],
+  ticks: Tick[],
+  fresh: Stroke[],
+  taskOf: (b: TaskBox) => string | null,
+  score: (a: string, b: string) => number
+): { keep: string[]; dropped: string[] } {
+  const claimed = new Set(ticks.flatMap((k) => k.strokes));
+  const ticked = new Set(ticks.map((k) => k.box));
+  const keep: string[] = [];
+  const dropped: string[] = [];
+  for (const c of checked) {
+    const scored = boxes.map((b) => ({ b, s: (() => {
+      const t = taskOf(b);
+      return t ? score(c, t) : 0;
+    })() })).filter((x) => x.s > 0);
+    const top = Math.max(0, ...scored.map((x) => x.s));
+    const mine = scored.filter((x) => x.s === top).map((x) => x.b);
+    if (!mine.length) {
+      keep.push(c);
+      continue;
+    }
+    const touched = mine.some((box) => {
+      if (ticked.has(box)) return true;
+      const size = Math.max(box.x1 - box.x0, box.y1 - box.y0);
+      const pad = 0.6 * size;
+      return fresh.some(
+        (s) => ink(s) && !claimed.has(s) && !box.strokes.includes(s) && points([s]).some((p) => p.x >= box.x0 - pad && p.x <= box.x1 + pad && p.y >= box.y0 - pad && p.y <= box.y1 + pad)
+      );
+    });
+    (touched ? keep : dropped).push(c);
+  }
+  return { keep, dropped };
+}
+
 /** I task di una nota (le righe "- [ ]" / "- [x]" dei blocchi della pagina), in ordine. */
 export function taskLines(blocks: string[]): { text: string; done: boolean }[] {
   const out: { text: string; done: boolean }[] = [];

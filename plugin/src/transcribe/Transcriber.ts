@@ -13,7 +13,7 @@ import { bangMarks, planRowEdits } from "./rowEdits";
 import { InkReader, findDoubts, inkHint, inkRows, markWord, readInk } from "./inkRows";
 import { replaceWord } from "./lookalike";
 import { Learned, correctedLine, learnedText, remember, wordFixes } from "./learn";
-import { findTaskBoxes, findTicks, letterHeight, taskLines, writtenRows } from "./ticks";
+import { findTaskBoxes, findTicks, letterHeight, taskLines, unbackedChecks, writtenRows } from "./ticks";
 import { svgToPngBase64 } from "../views/handwriting";
 import { alphabetScheme, resolveLang, sampleMax } from "./samples";
 import { Canvas, DrawingSpec, PlacedLabel, boxToNcode, canvasFor, drawingLayout, drawingSvg, formatDrawingBlock, isConnector, labelTags, linesAfterBlock, moveAnchor, anchorOf, parseDrawingBlock, placeDrawings, addOrphanLabels, normText, placeLabels } from "./drawings";
@@ -1606,6 +1606,33 @@ export class Transcriber {
       }
       // una spunta non cancella mai il suo task
       result.deleted_text = result.deleted_text.filter((d) => !result.checked_tasks.some((c) => near(c, d)));
+    }
+
+    // una spunta letta da Claude vale solo se sulla casella di quel task c'è davvero un segno nuovo: il braccio lungo
+    // di una spunta sulla riga sotto (già assegnata alla sua casella) non spunta anche il task di sopra. Un task senza
+    // casella riconosciuta (o senza riga registrata) non si può verificare e resta com'è.
+    if (boxes.length && pageBounds && result.checked_tasks.length) {
+      const H = letterHeight(visible);
+      const pid = pageId(key);
+      const maxX = pageBounds.maxX;
+      const score = (a: string, b: string) => {
+        const x = looseText(a);
+        const y = looseText(b);
+        return !x || !y ? 0 : x === y ? 2 : x.includes(y) || y.includes(x) ? 1 : 0;
+      };
+      const { keep, dropped } = unbackedChecks(
+        result.checked_tasks,
+        boxes,
+        ticks,
+        toDo,
+        (b) => {
+          const r = this.rowAt(pid, (b.y0 + b.y1) / 2, b.x0, maxX, H);
+          return r && /^- \[[ xX]\]/.test(r.text) ? r.text.replace(/^- \[[ xX]\]\s*/, "") : null;
+        },
+        score
+      );
+      for (const d of dropped) this.log(`«${d}»: Claude la dava per spuntata, ma sulla sua casella non c'è nessun segno nuovo: resta da fare.`);
+      result.checked_tasks = keep;
     }
 
     // se insiste: le "risposte" restano testo, sotto la riga a cui le collegava (o in fondo)
