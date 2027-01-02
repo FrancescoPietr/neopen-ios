@@ -76,6 +76,8 @@ export interface Section {
 
 export interface ProjectDoc {
   project: ProjectDef;
+  /** Tag scritti in modo simile a quelli del progetto (es. «contenti» per «contenuti», letto così dalla carta), compresi. */
+  variants: string[];
   sections: Section[];
   notes: string[];
   fragments: number;
@@ -145,22 +147,52 @@ export function noteTags(text: string): string[] {
   for (const line of body.split(/\r?\n/)) {
     if (/^\s*(```|~~~)/.test(line)) fence = !fence;
     if (fence || /^\s*#{1,6}\s/.test(line)) continue;
-    for (const m of line.matchAll(/(?:^|[\s(])#([\p{L}\p{N}_\-/]+)/gu))
+    // (anche «\#tag», col # protetto)
+    for (const m of line.matchAll(/(?:^|[\s(]|\\)#([\p{L}\p{N}_\-/]+)/gu))
       if (/\p{L}/u.test(m[1])) out.add(m[1].toLowerCase());
   }
   out.delete("");
   return [...out];
 }
 
-/** Il progetto (e la sezione detta dal tag annidato) di una nota, o null. */
+function distance(a: string, b: string): number {
+  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++)
+      cur[j] = Math.min(
+        prev[j] + 1,
+        cur[j - 1] + 1,
+        prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1),
+      );
+    prev = cur;
+  }
+  return prev[b.length];
+}
+
+/**
+ * Un tag scritto quasi uguale (una lettera di differenza, due per i tag lunghi): la scrittura veloce letta un po'
+ * diversa («contenti» per «contenuti»). Solo per tag di almeno 6 lettere: quelli corti si confondono tra loro.
+ */
+export function nearTag(a: string, b: string): boolean {
+  if (a === b) return false;
+  const n = Math.min(a.length, b.length);
+  if (n < 6 || Math.abs(a.length - b.length) > 2) return false;
+  return distance(a, b) <= (n >= 10 ? 2 : 1);
+}
+
+/** Il progetto (e la sezione detta dal tag annidato) di una nota, o null; `variant` se il tag era scritto in modo simile. */
 function matchProject(
   tags: string[],
   def: ProjectDef,
-): { section: string | null } | null {
+): { section: string | null; variant: string | null } | null {
   let hit = false;
   let section: string | null = null;
-  for (const t of tags)
+  let variant: string | null = null;
+  for (const t of tags) {
+    const [root, ...rest] = t.split("/");
     for (const p of def.tags) {
+      const [proot, ...psub] = p.split("/");
       if (t === p) hit = true;
       else if (t.startsWith(`${p}/`)) {
         hit = true;
@@ -170,9 +202,14 @@ function matchProject(
             .slice(p.length + 1)
             .split("/")[0]
             .replace(/[-_]+/g, " ");
+      } else if (!psub.length && nearTag(root, proot)) {
+        hit = true;
+        variant = variant ?? root;
+        if (rest.length) section = section ?? rest[0].replace(/[-_]+/g, " ");
       }
     }
-  return hit ? { section } : null;
+  }
+  return hit ? { section, variant } : null;
 }
 
 /** Data della nota: dal nome (2026-12-21), dal frontmatter (created/data/date), altrimenti l'ultima modifica. */
@@ -283,7 +320,7 @@ export function notePieces(
     let t = s;
     for (const tag of opts.dropTags) {
       const re = new RegExp(
-        `(^|\\s+)#${tag.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}(?:/[\\p{L}\\p{N}_\\-/]+)?(?=$|[\\s.,;:!?)])`,
+        `(^|\\s+)\\\\?#${tag.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}(?:/[\\p{L}\\p{N}_\\-/]+)?(?=$|[\\s.,;:!?)])`,
         "giu",
       );
       t = t.replace(re, "");
@@ -440,6 +477,7 @@ export function buildProject(
   };
   const sections = new Map<string, Gathered>();
   const notes: string[] = [];
+  const variants = new Set<string>();
   // stessa data (stessa nota): nell'ordine in cui sono scritti
   const seq = new Map<Fragment, number>();
   for (const n of files) {
@@ -447,10 +485,11 @@ export function buildProject(
     const m = matchProject(noteTags(n.text), def);
     if (!m) continue;
     notes.push(n.path);
+    if (m.variant) variants.add(m.variant);
     for (const p of notePieces(n, {
       skipHeadings: skip,
       rows: opts.rows ?? {},
-      dropTags: def.tags,
+      dropTags: [...def.tags, ...(m.variant ? [m.variant] : [])],
       defaultSection: m.section,
     })) {
       const sk = p.section ? keyOf(p.section) || NO_SECTION : NO_SECTION;
@@ -527,6 +566,7 @@ export function buildProject(
   ]);
   return {
     project: def,
+    variants: [...variants].sort(),
     sections: all,
     notes,
     fragments: frags.length,
@@ -560,6 +600,28 @@ export function suggestTags(
   return [...count.entries()]
     .map(([tag, notes]) => ({ tag, notes }))
     .sort((a, b) => b.notes - a.notes || a.tag.localeCompare(b.tag));
+}
+
+/** I tag del vault che somigliano a quelli del progetto ma non abbastanza da entrarci (per capire come è stato letto un tag). */
+export function similarTags(
+  files: NoteFile[],
+  def: ProjectDef,
+): { tag: string; notes: number }[] {
+  const count = new Map<string, number>();
+  for (const n of files)
+    for (const t of new Set(noteTags(n.text).map((x) => x.split("/")[0])))
+      for (const p of def.tags) {
+        const pr = p.split("/")[0];
+        if (t === pr || nearTag(t, pr)) continue;
+        const close =
+          (t.length >= 4 && (pr.startsWith(t) || t.startsWith(pr))) ||
+          distance(t, pr) <= Math.max(2, Math.floor(pr.length / 3));
+        if (close) count.set(t, (count.get(t) ?? 0) + 1);
+      }
+  return [...count.entries()]
+    .map(([tag, notes]) => ({ tag, notes }))
+    .sort((a, b) => b.notes - a.notes)
+    .slice(0, 8);
 }
 
 /** Il tag di base per un nome di progetto: «Il mio film» → «il-mio-film». */

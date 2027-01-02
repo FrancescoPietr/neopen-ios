@@ -9,6 +9,7 @@ import {
   RowRef,
   buildProject,
   keyOf,
+  similarTags,
   suggestTags,
   tagFor,
 } from "../core/projects";
@@ -214,6 +215,16 @@ class Projects {
     });
     this.docs.set(id, { sig, doc });
     return doc;
+  }
+
+  /** I tag delle note che somigliano a quelli del progetto (per capire come è stato letto un tag scritto a mano). */
+  similar(id: string): { tag: string; notes: number }[] {
+    const def = this.get(id);
+    if (!def) return [];
+    return similarTags(
+      this.notes().filter((f) => !this.inTemplates(f.path)),
+      def,
+    );
   }
 
   /** I tag del vault che potrebbero diventare progetti (senza quelli dei template e dell'app). */

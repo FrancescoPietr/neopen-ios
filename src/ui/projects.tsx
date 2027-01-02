@@ -414,6 +414,9 @@ function ProjectView({
           <Text style={st.docTitle}>{def.name}</Text>
           <Text style={st.docMeta}>
             {def.tags.map((t) => `#${t}`).join("  ")}
+            {doc.variants.length
+              ? ` (e ${doc.variants.map((t) => `#${t}`).join(" ")}, scritto in modo simile)`
+              : ""}
             {doc.fragments
               ? ` · ${doc.fragments} ${doc.fragments === 1 ? "frammento" : "frammenti"} da ${doc.notes.length} ${doc.notes.length === 1 ? "nota" : "note"}`
               : ""}
@@ -464,9 +467,12 @@ function ProjectView({
             />
           ))
         ) : (
-          <Empty
-            text={`Ancora nessuna nota con ${def.tags.map((t) => `#${t}`).join(" o ")}. Scrivilo su una pagina (o nel frontmatter di una nota) e la nota entra nel progetto.`}
-          />
+          <>
+            <Empty
+              text={`Ancora nessuna nota con ${def.tags.map((t) => `#${t}`).join(" o ")}. Scrivilo su una pagina (o nel frontmatter di una nota) e la nota entra nel progetto.`}
+            />
+            <SimilarTags def={def} />
+          </>
         )}
       </ScrollView>
       <ProjectEditor
@@ -476,6 +482,36 @@ function ProjectView({
           if (!projects.get(id)) onBack();
         }}
       />
+    </View>
+  );
+}
+
+/** I tag simili trovati nelle note (es. un tag scritto a mano letto un po' diverso): con un tocco entrano nel progetto. */
+function SimilarTags({ def }: { def: ProjectDef }) {
+  const list = projects.similar(def.id);
+  if (!list.length) return null;
+  return (
+    <View style={{ paddingHorizontal: SPACE.side, gap: 8 }}>
+      <Text style={st.docMeta}>
+        Nelle note ci sono tag simili (forse scritti o letti in modo diverso).
+        Toccane uno per metterlo nel progetto:
+      </Text>
+      <View style={st.chips}>
+        {list.map((s) => (
+          <Pressable
+            key={s.tag}
+            onPress={() =>
+              projects.update(def.id, { tags: [...def.tags, s.tag] })
+            }
+          >
+            <HandFrame style={st.chip} seed={`sim${s.tag}`}>
+              <Text style={st.chipText}>
+                #{s.tag} <Text style={{ color: T.faint }}>{s.notes}</Text>
+              </Text>
+            </HandFrame>
+          </Pressable>
+        ))}
+      </View>
     </View>
   );
 }

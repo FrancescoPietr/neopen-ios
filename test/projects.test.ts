@@ -246,3 +246,24 @@ test("projects: suggested tags leave out templates, app tags and tags already us
     { tag: "idee", notes: 1 },
   ]);
 });
+
+test("projects: a tag read a bit differently from the handwriting still counts (#Contenti/Instagram → Contenuti, section Instagram)", async () => {
+  const { nearTag, similarTags } = await import("../src/core/projects");
+  assert.equal(nearTag("contenti", "contenuti"), true);
+  assert.equal(nearTag("idea", "idee"), false, "short tags are not mixed up");
+  assert.equal(nearTag("contenuti", "contenuti"), false);
+  const contenuti: ProjectDef = { id: "c", name: "Contenuti", tags: ["contenuti"], created: 0 };
+  const page = note(
+    "Me/Instagram.md",
+    ["---", "tags:", "  - neopen", "  - contenti/instagram", "---", "Fare video dove ogni giorno provo una cosa della mia pagina dei salvati Instagram.", "", "\\#Contenuti", "", "Cose da fare x Instagram"].join("\n"),
+    day(2027, 1, 2)
+  );
+  const doc = buildProject(contenuti, [page]);
+  assert.deepEqual(doc.variants, ["contenti"]);
+  assert.deepEqual(doc.sections.map((s) => s.title), ["Instagram"]);
+  assert.deepEqual(doc.sections[0].loose.map((f) => f.text), ["Fare video dove ogni giorno provo una cosa della mia pagina dei salvati Instagram.", "Cose da fare x Instagram"]);
+  // «\#contenuti» protetto nel testo conta come tag
+  assert.ok(noteTags("\\#Contenuti e basta").includes("contenuti"));
+  // a tag that is only somewhat similar is shown as a hint, not included
+  assert.deepEqual(similarTags([note("a.md", "#contenu"), note("b.md", "#contenuti")], contenuti), [{ tag: "contenu", notes: 1 }]);
+});
